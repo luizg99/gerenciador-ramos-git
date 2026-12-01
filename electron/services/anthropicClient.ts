@@ -58,7 +58,7 @@ export async function resumirIssue(entrada: EntradaResumo, opcoes: { apiKey: str
   let resposta: RespostaMensagem;
   try {
     resposta = await criar({
-      model: opcoes.modelo, max_tokens: 4000, system: prompt.sistema,
+      model: opcoes.modelo, max_tokens: 16000, system: prompt.sistema,
       output_config: { effort: 'low', format: { type: 'json_schema', schema: jsonSchema } },
       messages: [{ role: 'user', content: conteudo }]
     } as ParametrosMensagem);

@@ -22,6 +22,7 @@ describe('resumirIssue', () => {
     await resumirIssue(entrada, opcoes(async params => { enviado = params as unknown as Record<string, unknown>; return resposta(JSON.stringify(saida)); }));
     const corpo = JSON.stringify(enviado);
     expect(enviado.model).toBe('claude-sonnet-5-5');
+    expect(enviado.max_tokens as number).toBeGreaterThanOrEqual(16000); // o thinking adaptativo gasta tokens do mesmo limite
     expect(corpo).toContain('erro ao salvar pedido');
     expect(corpo).not.toContain('sk-ant-segredo-123');
     expect(corpo).not.toContain('tool_choice');
