@@ -17,6 +17,16 @@ import { impedimentPagePath, isAllowedJiraPath, isAllowedJiraXmlPath } from '../
 import { JiraBrowser } from './services/jiraBrowser';
 import { clearJiraToken, getJiraToken, isJiraTokenRefused, jiraTokenPage, jiraTokenRequest, saveJiraToken } from './services/jiraToken';
 import { cloneRepository, listAzureRepositories, listGitHubRepositories } from './services/cloneRepository';
+import { writeFile } from 'node:fs/promises';
+import { anthropicKeyStatus, clearAnthropicKey, getAnthropicKey, saveAnthropicKey } from './services/anthropicKey';
+import { carregarPrompt, resumirIssue } from './services/anthropicClient';
+import { gerarZip, processarLote } from './services/resumos';
+import { ResumosCache } from './services/resumosCache';
+import { lerArquivoParaTexto } from './services/resumosArquivo';
+import { extrairChaves } from '../src/models/resumos/chaves';
+import { nomeSprint } from '../src/models/resumos/exportacao';
+import { mesclarEdicao } from '../src/models/resumos/tela';
+import type { ResultadoLote } from '../src/models/resumos/tipos';
 import { openTortoise } from './services/tortoiseGit';
 import { watchForUpdates } from './services/autoUpdate';
 let gemini: GeminiBrowser;
@@ -78,6 +88,52 @@ function registerIpc() {
     z.string().min(1).max(4096).refine(isAllowedJiraPath),
     z.enum(['GET', 'POST', 'PUT', 'DELETE']), z.unknown().optional()
   ]), (url, method, body) => jira.request(url, method, body));
+  // Resumos para IA: o lote inteiro roda aqui; a chave da Anthropic nunca vai para a tela.
+  const chaveIssue = z.string().regex(/^[A-Za-z][A-Za-z0-9_]*-\d+$/);
+  let ultimoLote: ResultadoLote = { resumos: [], erros: [], ignoradas: [] };
+  let resumosEmAndamento = false;
+  let resumosCache: ResumosCache | undefined;
+  const cacheDeResumos = () => resumosCache ??= new ResumosCache(path.join(app.getPath('userData'), 'resumos-cache.json'));
+  const arquivoDoPrompt = () => path.join(app.getPath('userData'), 'prompt-resumo.json');
+  handle('resumos:chaveStatus', z.tuple([]), () => anthropicKeyStatus());
+  handle('resumos:salvarChave', z.tuple([z.string().min(20).max(4096).regex(/^[\x21-\x7e]+$/, 'A chave não pode ter espaços ou caracteres especiais.')]), key => saveAnthropicKey(key));
+  handle('resumos:limparChave', z.tuple([]), () => clearAnthropicKey());
+  handle('resumos:extrairTexto', z.tuple([z.string().max(2_000_000)]), texto => ({ chaves: extrairChaves(texto) }));
+  handle('resumos:escolherArquivo', z.tuple([]), async () => {
+    const escolhido = await dialog.showOpenDialog(window!, { title: 'Selecione o arquivo com as issues', properties: ['openFile'], filters: [{ name: 'PDF, CSV ou TXT', extensions: ['pdf', 'csv', 'txt'] }] });
+    return { chaves: escolhido.canceled ? [] : extrairChaves(await lerArquivoParaTexto(escolhido.filePaths[0])) };
+  });
+  handle('resumos:processar', z.tuple([z.object({ chaves: z.array(chaveIssue).min(1).max(300), ignorarRegressivo: z.boolean(), reprocessar: z.boolean(), modelo: z.string().trim().min(1).max(100) })]), async opcoes => {
+    if (resumosEmAndamento) throw new Error('Já existe um processamento em andamento.');
+    const apiKey = await getAnthropicKey();
+    if (!apiKey) throw new Error('Configure a chave da Anthropic antes de processar.');
+    resumosEmAndamento = true;
+    try {
+      const prompt = await carregarPrompt(arquivoDoPrompt());
+      ultimoLote = await processarLote(opcoes.chaves, {
+        get: caminho => jira.request(caminho, 'GET'), resumir: entrada => resumirIssue(entrada, { apiKey, modelo: opcoes.modelo, prompt }),
+        cache: cacheDeResumos(), modelo: opcoes.modelo, ignorarRegressivo: opcoes.ignorarRegressivo, reprocessar: opcoes.reprocessar, versaoPrompt: prompt.versao,
+        onProgresso: progresso => { if (window && !window.isDestroyed()) window.webContents.send('resumos:progresso', progresso); }
+      });
+      return ultimoLote;
+    } finally { resumosEmAndamento = false; }
+  });
+  handle('resumos:editar', z.tuple([z.object({ key: chaveIssue, titulo_curto: z.string().max(200), problema: z.string().max(4000), solucao_entregue: z.string().max(4000), impacto_negocio: z.string().max(4000) })]), async ({ key, ...edicao }) => {
+    const atual = ultimoLote.resumos.find(resumo => resumo.key === key);
+    if (!atual) throw new Error('Esta issue não está no último processamento.');
+    const editado = mesclarEdicao(atual, edicao);
+    ultimoLote = { ...ultimoLote, resumos: ultimoLote.resumos.map(resumo => resumo.key === key ? editado : resumo) };
+    await cacheDeResumos().editar(key, editado);
+    return editado;
+  });
+  handle('resumos:exportar', z.tuple([]), async () => {
+    if (!ultimoLote.resumos.length) throw new Error('Não há resumos para exportar. Processe as issues primeiro.');
+    const prompt = await carregarPrompt(arquivoDoPrompt());
+    const salvar = await dialog.showSaveDialog(window!, { title: 'Exportar resumos para IA', defaultPath: `resumos_${nomeSprint(ultimoLote.resumos.map(r => r.sprint))}.zip`, filters: [{ name: 'ZIP', extensions: ['zip'] }] });
+    if (salvar.canceled || !salvar.filePath) return null;
+    await writeFile(salvar.filePath, gerarZip(ultimoLote, { data: new Date().toISOString().slice(0, 10), versaoPrompt: prompt.versao }));
+    return salvar.filePath;
+  });
   handle('app:updateSettings', z.tuple([z.object({ usePman: z.boolean().optional(), useGemini: z.boolean().optional(), useJira: z.boolean().optional(), useAzure: z.boolean().optional(), theme: z.enum(['light', 'dark']).optional(), reviewHistoryPath: z.string().min(1).max(4096).optional(), ui: z.object({ azureOrganizationUrl: z.string().max(2048).optional(), dynamicBranches: z.boolean().optional(), installOnSwitch: z.boolean().optional(), rememberPrDestinations: z.boolean().optional(), prDestinations: z.array(z.string().max(500)).max(4).optional(), rememberBranchBases: z.boolean().optional(), branchBases: z.array(z.string().max(500)).max(4).optional(), jiraSquad: z.array(z.string().min(1).max(200)).max(200).optional(), jiraIgnored: z.array(z.string().min(1).max(200)).max(200).optional(), jiraPeriod: z.number().int().min(-1).max(3650).optional(), jiraFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), jiraTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).optional() })]), patch => controller.exclusive(async () => {
     const snapshot = await controller.updateSettings(patch);
     applyTheme();

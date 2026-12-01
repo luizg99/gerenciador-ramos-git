@@ -6,9 +6,9 @@ import { classificarRotina } from '../../src/models/resumos/rotina';
 import { ChaveRecusadaError, FalhaTemporariaError, type EntradaResumo } from './anthropicClient';
 import type { ResumosCache } from './resumosCache';
 import { buscarIssue, descobrirCampos, type IssueBruta, type JiraGet } from './resumosJira';
+import type { Progresso, ResultadoLote } from '../../src/models/resumos/tipos';
 
-export type Progresso = { total: number; feitas: number; erros: number; atual: string[] };
-export type ResultadoLote = { resumos: ResumoIssue[]; erros: { key: string; mensagem: string }[]; ignoradas: string[] };
+export type { Progresso, ResultadoLote } from '../../src/models/resumos/tipos';
 export type DepsLote = {
   get: JiraGet; resumir: (entrada: EntradaResumo) => Promise<ResumoLlm>; cache: ResumosCache; modelo: string;
   ignorarRegressivo: boolean; reprocessar: boolean; versaoPrompt: string; onProgresso: (progresso: Progresso) => void;

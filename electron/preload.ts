@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { Api, Progress, Snapshot } from '../src/models/domain';
 import type { GeminiState } from '../src/models/gemini';
 import type { JiraBrowserState } from '../src/models/jira';
+import type { Progresso } from '../src/models/resumos/tipos';
 const call = (name: string, ...args: unknown[]) => ipcRenderer.invoke(name, ...args).then((result: { ok: boolean; value?: unknown; error?: string }) => {
   if (!result.ok) throw new Error(result.error ?? 'Falha na operação.');
   return result.value;
@@ -16,6 +17,15 @@ const api: Api = {
   clearJiraToken: () => call('jira:clearToken') as Promise<void>,
   jiraOpen: () => call('jira:open') as Promise<void>,
   jiraRequestText: path => call('jira:requestText', path) as Promise<string>,
+  resumosChaveStatus: () => call('resumos:chaveStatus') as ReturnType<Api['resumosChaveStatus']>,
+  resumosSalvarChave: key => call('resumos:salvarChave', key) as Promise<void>,
+  resumosLimparChave: () => call('resumos:limparChave') as Promise<void>,
+  resumosEscolherArquivo: () => call('resumos:escolherArquivo') as ReturnType<Api['resumosEscolherArquivo']>,
+  resumosExtrairTexto: texto => call('resumos:extrairTexto', texto) as ReturnType<Api['resumosExtrairTexto']>,
+  resumosProcessar: opcoes => call('resumos:processar', opcoes) as ReturnType<Api['resumosProcessar']>,
+  resumosEditar: (key, edicao) => call('resumos:editar', { key, ...edicao }) as ReturnType<Api['resumosEditar']>,
+  resumosExportar: () => call('resumos:exportar') as ReturnType<Api['resumosExportar']>,
+  onResumosProgresso: callback => { const listener = (_event: Electron.IpcRendererEvent, progresso: Progresso) => callback(progresso); ipcRenderer.on('resumos:progresso', listener); return () => ipcRenderer.removeListener('resumos:progresso', listener); },
   jiraRequest: (path, method, body) => call('jira:request', path, method ?? 'GET', body) as Promise<unknown>,
   onJiraState: callback => {
     const listener = (_event: Electron.IpcRendererEvent, state: JiraBrowserState) => callback(state);

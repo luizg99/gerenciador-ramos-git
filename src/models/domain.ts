@@ -1,6 +1,9 @@
 import type { ReviewInput, ReviewMessage } from './reviewMessage';
 import type { GeminiBounds, GeminiState } from './gemini';
 import type { JiraBounds, JiraBrowserState, JiraMethod } from './jira';
+import type { ResumoIssue } from './resumos/exportacao';
+import type { EdicaoResumo } from './resumos/tela';
+import type { OpcoesProcessar, Progresso, ResultadoLote } from './resumos/tipos';
 export type SwitchMode = 'block' | 'carry' | 'stash';
 export interface Repository { id: string; path: string; name: string }
 export type CloneSource = 'github' | 'enterprise' | 'url' | 'azure';
@@ -39,6 +42,15 @@ export interface Api {
   jiraRequestText(path: string): Promise<string>;
   jiraRequest(path: string, method?: JiraMethod, body?: unknown): Promise<unknown>;
   onJiraState(callback: (state: JiraBrowserState) => void): () => void;
+  resumosChaveStatus(): Promise<'none' | 'ok'>;
+  resumosSalvarChave(key: string): Promise<void>;
+  resumosLimparChave(): Promise<void>;
+  resumosEscolherArquivo(): Promise<{ chaves: string[] }>;
+  resumosExtrairTexto(texto: string): Promise<{ chaves: string[] }>;
+  resumosProcessar(opcoes: OpcoesProcessar): Promise<ResultadoLote>;
+  resumosEditar(key: string, edicao: Required<EdicaoResumo>): Promise<ResumoIssue>;
+  resumosExportar(): Promise<string | null>;
+  onResumosProgresso(callback: (progresso: Progresso) => void): () => void;
   geminiView(bounds: GeminiBounds | null): Promise<void>;
   geminiState(): Promise<GeminiState>;
   geminiGenerate(text: string): Promise<void>;
