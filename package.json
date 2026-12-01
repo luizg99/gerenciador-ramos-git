@@ -16,6 +16,7 @@
     "dist:installer": "npm run build && electron-builder --win nsis"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
     "electron-updater": "^6.8.11",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
