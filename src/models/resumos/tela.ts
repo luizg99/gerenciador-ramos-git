@@ -1,4 +1,7 @@
 import type { ResumoIssue } from './exportacao';
+import type { Progresso } from './tipos';
+
+export const percentual = (progresso: Progresso) => progresso.total <= 0 ? 0 : Math.min(100, Math.round(progresso.feitas / progresso.total * 100));
 
 export type EdicaoResumo = Partial<Pick<ResumoIssue, 'titulo_curto' | 'problema' | 'solucao_entregue' | 'impacto_negocio'>>;
 

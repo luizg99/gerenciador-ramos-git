@@ -104,13 +104,14 @@ function registerIpc() {
     const escolhido = await dialog.showOpenDialog(window!, { title: 'Selecione o arquivo com as issues', properties: ['openFile'], filters: [{ name: 'PDF, CSV ou TXT', extensions: ['pdf', 'csv', 'txt'] }] });
     return { chaves: escolhido.canceled ? [] : extrairChaves(await lerArquivoParaTexto(escolhido.filePaths[0])) };
   });
-  handle('resumos:processar', z.tuple([z.object({ chaves: z.array(chaveIssue).min(1).max(300), ignorarRegressivo: z.boolean(), reprocessar: z.boolean(), modelo: z.string().trim().min(1).max(100) })]), async opcoes => {
+  handle('resumos:processar', z.tuple([z.object({ chaves: z.array(chaveIssue).min(1).max(300), ignorarRegressivo: z.boolean(), reprocessar: z.boolean(), modelo: z.string().trim().min(1).max(100), reprocessarChaves: z.array(chaveIssue).max(300).optional() })]), async opcoes => {
     if (resumosEmAndamento) throw new Error('Já existe um processamento em andamento.');
     const apiKey = await getAnthropicKey();
     if (!apiKey) throw new Error('Configure a chave da Anthropic antes de processar.');
     resumosEmAndamento = true;
     try {
       const prompt = await carregarPrompt(arquivoDoPrompt());
+      for (const chave of opcoes.reprocessarChaves ?? []) await cacheDeResumos().remover(chave);
       ultimoLote = await processarLote(opcoes.chaves, {
         get: caminho => jira.request(caminho, 'GET'), resumir: entrada => resumirIssue(entrada, { apiKey, modelo: opcoes.modelo, prompt }),
         cache: cacheDeResumos(), modelo: opcoes.modelo, ignorarRegressivo: opcoes.ignorarRegressivo, reprocessar: opcoes.reprocessar, versaoPrompt: prompt.versao,

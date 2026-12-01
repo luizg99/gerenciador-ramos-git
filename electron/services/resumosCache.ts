@@ -35,6 +35,10 @@ export class ResumosCache {
     (await this.carregar())[key] = { updated, versaoPrompt, resumo };
     await this.gravar();
   }
+  async remover(key: string): Promise<void> {
+    const dados = await this.carregar();
+    if (key in dados) { delete dados[key]; await this.gravar(); }
+  }
   async editar(key: string, resumo: ResumoIssue): Promise<void> {
     const dados = await this.carregar();
     const atual = dados[key];

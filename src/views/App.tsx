@@ -5,6 +5,7 @@ import { ref } from '../models/validation';
 import { greeting, parseJiraIssue, prLabel, type ReviewMessage } from '../models/reviewMessage';
 import { Gemini } from './Gemini';
 import { Jira } from './Jira';
+import { Resumos } from './Resumos';
 import { Home } from './Home';
 import { MyTasksPicker } from './MyTasksPicker';
 import { PR_DESCRIPTION_LIMIT, prBranchProblem, type PrBranchInfo } from '../models/prBranch';
@@ -117,6 +118,7 @@ export function App({ controller: c }: { controller: AppController }) {
       <PushWarningDialog c={c} message={vm.pushWarning}/>
       {vm.busy && <div className="running" role="status"><span className="spinner"/> {vm.busyMessage || 'Carregando...'}</div>}
       {vm.status?.operation && <div className="alert error">Operação Git em andamento: {vm.status.operation}. Resolva ou cancele antes de continuar. <button onClick={c.cancelOperation} disabled={vm.busy}>Cancelar operação</button></div>}
+      {c.mostrarResumos && <div hidden={vm.tab !== 'resumos'}><Resumos/></div>}
       <div hidden={vm.tab !== 'jira'}><Jira active={vm.tab === 'jira'} openSettings={c.openJiraTokenSettings}/></div><fieldset className="page-content" disabled={vm.busy}>{vm.tab === 'projects' ? <Projects c={c} vm={vm}/> : vm.tab === 'settings' ? <Settings c={c} vm={vm}/> : vm.tab === 'gemini' ? <Gemini/> : vm.tab === 'home' ? <Home c={c}/> : vm.tab === 'jira' ? null : vm.tab === 'jiraReport' ? <JiraReport initialSquad={vm.snapshot.settings.ui?.jiraSquad} initialIgnored={vm.snapshot.settings.ui?.jiraIgnored} save={c.saveJiraSquad} initialPeriod={vm.snapshot.settings.ui} savePeriod={c.saveJiraPeriod}/> : !repo ? vm.busy || vm.loadingRepository ? null : <div className="empty"><h2>Selecione um projeto</h2><button onClick={c.chooseRoot}>Adicionar pasta de projetos</button></div> : vm.tab === 'switch' ? <Switch c={c} vm={vm}/> : vm.tab === 'history' ? <History c={c} vm={vm}/> : vm.tab === 'commit' ? <Changes c={c} vm={vm}/> : vm.tab === 'cherry' ? <Cherry c={c} vm={vm}/> : <PullRequest c={c} vm={vm}/>}</fieldset>{vm.tab === 'projects' && cloneOpen && <CloneDialog c={c} vm={vm} onClose={() => setCloneOpen(false)}/>}
       </div></div>
       {vm.tortoiseLocked && <div className={`tortoise-toast ${vm.tortoiseOpened ? 'opened' : ''}`} role="status">{vm.tortoiseOpened ? <><span aria-hidden="true">✓</span>TortoiseGit aberto</> : <><span className="spinner"/>Abrindo o TortoiseGit, aguarde…</>}</div>}

@@ -122,3 +122,14 @@ describe('gerarZip', () => {
     expect(strFromU8(com['erros.txt'])).toBe('DDVENDAS-9: falhou\n');
   });
 });
+
+describe('ResumosCache.remover', () => {
+  it('descarta a entrada para a issue ser refeita no próximo lote', async () => {
+    let chamadas = 0;
+    const d = await deps({ resumir: async e => { chamadas++; return llm(e); } });
+    await processarLote(['DDVENDAS-1'], d);
+    await d.cache.remover('DDVENDAS-1');
+    await processarLote(['DDVENDAS-1'], d);
+    expect(chamadas).toBe(2);
+  });
+});

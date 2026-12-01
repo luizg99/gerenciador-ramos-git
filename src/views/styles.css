@@ -1145,3 +1145,16 @@ nav button.push-pending.selected{box-shadow:inset 0 0 0 1.5px #d70015}
 .char-count{font-variant-numeric:tabular-nums;font-size:12px;opacity:.8}
 .char-count.over{color:var(--red);font-weight:700;opacity:1}
 .pr-processing{display:flex;align-items:center;gap:8px;margin:0;font-size:13px;opacity:.85}
+.resumos{display:grid;gap:16px}
+.resumos-bloco{display:grid;gap:10px}
+.resumos textarea{width:100%;box-sizing:border-box;font:inherit}
+.resumos-acoes{display:flex;flex-wrap:wrap;gap:8px}
+.resumos-chaves{display:flex;flex-wrap:wrap;gap:6px 16px}
+.resumos-opcoes{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end}
+.resumos-progresso{display:grid;gap:6px}
+.resumos-barra{height:8px;border-radius:4px;background:var(--panel-2);overflow:hidden}
+.resumos-barra span{display:block;height:100%;background:var(--accent);transition:width .2s}
+.resumos-item{display:grid;gap:6px;padding:12px;border:1px solid var(--line);border-radius:10px}
+.resumos-item p{margin:0}
+.resumos-item-topo{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+.resumos-item.editando{border-color:var(--accent)}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ResumoIssue } from '../src/models/resumos/exportacao';
-import { mesclarEdicao } from '../src/models/resumos/tela';
+import { mesclarEdicao, percentual } from '../src/models/resumos/tela';
 
 const resumo: ResumoIssue = {
   key: 'DDVENDAS-1', rotina_principal: '316', rotinas: ['316'], titulo_curto: 'Título', problema: 'p', solucao_entregue: 's', impacto_negocio: 'i', tipo: 'Manutenção', confianca: 'alta',
@@ -18,5 +18,13 @@ describe('mesclarEdicao', () => {
   it('recusa título acima de 90 caracteres ou vazio', () => {
     expect(() => mesclarEdicao(resumo, { titulo_curto: 'a'.repeat(91) })).toThrow('90');
     expect(() => mesclarEdicao(resumo, { titulo_curto: '   ' })).toThrow('título');
+  });
+});
+
+describe('percentual', () => {
+  it('calcula o andamento sem dividir por zero e limita a 100', () => {
+    expect(percentual({ total: 0, feitas: 0, erros: 0, atual: [] })).toBe(0);
+    expect(percentual({ total: 10, feitas: 5, erros: 1, atual: [] })).toBe(50);
+    expect(percentual({ total: 3, feitas: 5, erros: 0, atual: [] })).toBe(100);
   });
 });

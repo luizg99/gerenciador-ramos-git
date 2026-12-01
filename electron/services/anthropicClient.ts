@@ -14,7 +14,7 @@ export type CriarMensagem = (params: ParametrosMensagem) => Promise<RespostaMens
 export type EntradaResumo = { chave: string; textoLimpo: string; campos: Record<string, string>; rotina: { rotina_principal: string; rotinas: string[]; observacoes?: string } };
 export type Prompt = { versao: string; sistema: string; instrucoes: string };
 
-export const MODELO_PADRAO = 'claude-sonnet-5-5';
+export { MODELO_PADRAO } from '../../src/models/resumos/tipos';
 
 // A variável de ambiente vale mais que a chave guardada; valor em branco é ignorado.
 export const escolherChave = (env: string | undefined, guardada: string | null) => env?.trim() || guardada || null;
