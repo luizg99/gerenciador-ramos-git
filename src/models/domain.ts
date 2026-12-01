@@ -1,6 +1,7 @@
 import type { ReviewInput, ReviewMessage } from './reviewMessage';
 import type { GeminiBounds, GeminiState } from './gemini';
 import type { JiraBounds, JiraBrowserState, JiraMethod } from './jira';
+import type { AtalhoResumos } from './resumos/acesso';
 import type { ResumoIssue } from './resumos/exportacao';
 import type { EdicaoResumo } from './resumos/tela';
 import type { OpcoesProcessar, Progresso, ResultadoLote } from './resumos/tipos';
@@ -14,9 +15,9 @@ export interface Branch { ref: string; name: string; remote: boolean; current: b
 export interface Commit { hash: string; subject: string; author: string; date: string; parents: string[] }
 export interface CommitDetail { files: string[]; diff: string }
 export interface CommitReview { tree: string; head: string | null; diff: string; files: string[] }
-export interface Settings { roots: string[]; activeRepository?: string; usePman?: boolean; useGemini?: boolean; useJira?: boolean; useAzure?: boolean; theme?: 'light' | 'dark'; reviewHistoryPath?: string; ui?: UiPreferences }
+export interface Settings { roots: string[]; activeRepository?: string; usePman?: boolean; useGemini?: boolean; useJira?: boolean; useAzure?: boolean; theme?: 'light' | 'dark'; reviewHistoryPath?: string; ui?: UiPreferences; resumosLiberado?: boolean; chaveAnthropicVisivel?: boolean }
 export interface UiPreferences { azureOrganizationUrl?: string; dynamicBranches?: boolean; installOnSwitch?: boolean; rememberPrDestinations?: boolean; prDestinations?: string[]; rememberBranchBases?: boolean; branchBases?: string[]; jiraSquad?: string[]; jiraIgnored?: string[]; jiraPeriod?: number; jiraFrom?: string; jiraTo?: string }
-export type SettingsPatch = { usePman?: boolean; useGemini?: boolean; useJira?: boolean; useAzure?: boolean; theme?: 'light' | 'dark'; reviewHistoryPath?: string; ui?: UiPreferences }
+export type SettingsPatch = { resumosLiberado?: true; chaveAnthropicVisivel?: true; usePman?: boolean; useGemini?: boolean; useJira?: boolean; useAzure?: boolean; theme?: 'light' | 'dark'; reviewHistoryPath?: string; ui?: UiPreferences }
 export interface TortoiseOptions { ref?: string; rev?: string }
 export interface CherryPlan { source: string; commits: string[]; targets: string[] }
 export type Phase = 'pending' | 'switching' | 'pman' | 'applying' | 'pushing' | 'done' | 'failed' | 'interrupted';
@@ -51,6 +52,7 @@ export interface Api {
   resumosEditar(key: string, edicao: Required<EdicaoResumo>): Promise<ResumoIssue>;
   resumosExportar(): Promise<string | null>;
   onResumosProgresso(callback: (progresso: Progresso) => void): () => void;
+  onResumosAtalho(callback: (atalho: AtalhoResumos) => void): () => void;
   geminiView(bounds: GeminiBounds | null): Promise<void>;
   geminiState(): Promise<GeminiState>;
   geminiGenerate(text: string): Promise<void>;

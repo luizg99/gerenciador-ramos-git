@@ -15,7 +15,7 @@ import { BranchPicker, CommitList } from './components';
 import { technicalGuide, technicalIntro } from './technicalGuide';
 const cherryIcon = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="7" cy="17" r="4"/><circle cx="17" cy="16" r="4"/><path d="M7 13C8 8 11 5 15 3M17 12c-1-4-2-7-2-9"/><path d="M15 3c2.5-.5 4.5.5 5 2.5-2.5.5-4-.5-5-2.5z"/></svg>;
 const pullRequestIcon = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4"/><path d="M13 3.5 10.5 6 13 8.5"/></svg>;
-const navigation: { tab: Tab; icon: ReactNode; label: string }[] = [{ tab: 'home', icon: '⌂', label: 'Início' }, { tab: 'switch', icon: '⑂', label: 'Criar / Alterar ramo' }, { tab: 'history', icon: '◷', label: 'Histórico' }, { tab: 'commit', icon: '±', label: 'Alterações e commit' }, { tab: 'cherry', icon: cherryIcon, label: 'Cherry-pick' }, { tab: 'pr', icon: pullRequestIcon, label: 'Criar pull request' }, { tab: 'gemini', icon: '✦', label: 'Gemini' }, { tab: 'jira', icon: '▤', label: 'Jira' }, { tab: 'jiraReport', icon: '◔', label: 'Relatório jira' }];
+const navigation: { tab: Tab; icon: ReactNode; label: string }[] = [{ tab: 'home', icon: '⌂', label: 'Início' }, { tab: 'switch', icon: '⑂', label: 'Criar / Alterar ramo' }, { tab: 'history', icon: '◷', label: 'Histórico' }, { tab: 'commit', icon: '±', label: 'Alterações e commit' }, { tab: 'cherry', icon: cherryIcon, label: 'Cherry-pick' }, { tab: 'pr', icon: pullRequestIcon, label: 'Criar pull request' }, { tab: 'gemini', icon: '✦', label: 'Gemini' }, { tab: 'jira', icon: '▤', label: 'Jira' }, { tab: 'jiraReport', icon: '◔', label: 'Relatório jira' }, { tab: 'resumos', icon: '▥', label: 'Resumos para IA' }];
 type Props = { c: AppController; vm: ViewModel };
 const statusLabels: Record<string, string> = { M: 'Modificado', A: 'Adicionado', D: 'Excluído', R: 'Renomeado', C: 'Copiado', U: 'Em conflito', N: 'Novo (não rastreado)', T: 'Tipo alterado' };
 // Nunca abre sozinho: a última linha corre no resumo e o cliente clica para expandir.
@@ -107,11 +107,11 @@ export function App({ controller: c }: { controller: AppController }) {
   const repo = c.repository;
   return <div className="app-shell">
     <aside className="sidebar">
-      <nav>{navigation.filter(item => item.tab === 'home' ? c.useJira : item.tab === 'gemini' ? c.useGemini : (item.tab === 'jira' || item.tab === 'jiraReport') ? c.useJira : item.tab === 'pr' ? c.useAzure : true).map(item => <button key={item.tab} aria-label={item.label} disabled={(item.tab !== 'home' && item.tab !== 'gemini' && item.tab !== 'jira' && item.tab !== 'jiraReport' && !repo) || vm.busy} className={[vm.tab === item.tab ? 'selected' : '', item.tab === 'gemini' ? 'gemini-nav' : '', item.tab === 'jira' ? 'jira-nav' : '', item.tab === 'commit' && (vm.status?.ahead ?? 0) > 0 ? 'push-pending' : ''].join(' ')} title={item.tab === 'commit' && (vm.status?.ahead ?? 0) > 0 ? `Push pendente: ${vm.status?.ahead} ${vm.status?.ahead === 1 ? 'commit' : 'commits'} para enviar` : undefined} onClick={() => c.selectTab(item.tab)}><span aria-hidden="true">{item.icon}</span>{item.label}{item.tab === 'commit' && !!vm.status?.files.length && <b>{vm.status.files.length}</b>}</button>)}</nav>
+      <nav>{navigation.filter(item => item.tab === 'resumos' ? c.mostrarResumos : item.tab === 'home' ? c.useJira : item.tab === 'gemini' ? c.useGemini : (item.tab === 'jira' || item.tab === 'jiraReport') ? c.useJira : item.tab === 'pr' ? c.useAzure : true).map(item => <button key={item.tab} aria-label={item.label} disabled={(item.tab !== 'home' && item.tab !== 'gemini' && item.tab !== 'jira' && item.tab !== 'jiraReport' && item.tab !== 'resumos' && !repo) || vm.busy} className={[vm.tab === item.tab ? 'selected' : '', item.tab === 'gemini' ? 'gemini-nav' : '', item.tab === 'jira' ? 'jira-nav' : '', item.tab === 'commit' && (vm.status?.ahead ?? 0) > 0 ? 'push-pending' : ''].join(' ')} title={item.tab === 'commit' && (vm.status?.ahead ?? 0) > 0 ? `Push pendente: ${vm.status?.ahead} ${vm.status?.ahead === 1 ? 'commit' : 'commits'} para enviar` : undefined} onClick={() => c.selectTab(item.tab)}><span aria-hidden="true">{item.icon}</span>{item.label}{item.tab === 'commit' && !!vm.status?.files.length && <b>{vm.status.files.length}</b>}</button>)}</nav>
       <button className={`settings-link ${vm.tab === 'settings' ? 'selected' : ''}`} onClick={() => c.selectTab('settings')} disabled={vm.busy}>⚙ Configurações</button><div className="sidebar-footer"><ThemePicker c={c} disabled={vm.busy}/><span>v{packageJson.version}</span></div>
     </aside>
     <main>{!['jira', 'gemini'].includes(vm.tab) && <header className="topbar"><div className="topbar-title"><BranchSwitcher c={c} vm={vm}/>{repo && vm.loadingRepository && <span className="loading-hint"><span className="spinner"/>Carregando projeto…</span>}</div><ProjectSwitcher c={c} vm={vm}/><div className="topbar-right"><button className="quiet" disabled={!repo || vm.busy} onClick={c.refresh} title="Relê o estado do repositório e busca os ramos novos do remoto (git fetch --all --prune)">↻ Atualizar</button>{repo && vm.tab !== 'projects' && <button className="quiet" disabled={vm.busy || !vm.status || vm.status.branch.startsWith('(')} onClick={c.fetch} title={`Busca apenas ${vm.status?.upstream ?? vm.status?.branch ?? 'o ramo atual'} no servidor (git fetch)`}>⇣ Buscar da {vm.status?.upstream?.split('/').slice(1).join('/') || vm.status?.branch || 'ramo atual'}</button>}</div></header>}
-      <div className="page-scroll"><div className="page"><div className="page-heading"><div className="page-heading-top"><h1>{vm.tab === 'projects' ? 'Seus projetos' : vm.tab === 'settings' ? 'Configurações' : navigation.find(n => n.tab === vm.tab)?.label}</h1>{vm.tab === 'projects' && <button type="button" className="primary" disabled={vm.busy} onClick={() => setCloneOpen(true)}>＋ Clonar repositório</button>}</div><p>{({ home: 'Suas tarefas do Jira por status, com as sub-tarefas em cascata.', settings: 'Preferências lembradas neste computador.', projects: 'Escolha um projeto para começar ou gerencie as pastas onde eles ficam.', switch: `Pesquise um ramo para trocar ou digite um nome novo para criar.${c.usePman ? ' As dependências são instaladas em seguida, se a opção estiver marcada.' : ''}`, history: 'Navegue pelos commits e veja o que mudou em cada um.', commit: 'Acompanha as alterações pendentes e abre o commit no TortoiseGit.', cherry: 'Leve commits de um ramo para até três destinos, em sequência.', pr: 'Crie os pull requests no Azure com as mensagens dos commits na descrição.', gemini: 'Prepare a documentação da entrega com o Gem da equipe.', jira: 'Revise e execute o encerramento das tarefas no Jira.', jiraReport: 'Acompanhe o que cada pessoa da squad já concluiu no Jira.' })[vm.tab]}</p></div>
+      <div className="page-scroll"><div className="page"><div className="page-heading"><div className="page-heading-top"><h1>{vm.tab === 'projects' ? 'Seus projetos' : vm.tab === 'settings' ? 'Configurações' : navigation.find(n => n.tab === vm.tab)?.label}</h1>{vm.tab === 'projects' && <button type="button" className="primary" disabled={vm.busy} onClick={() => setCloneOpen(true)}>＋ Clonar repositório</button>}</div><p>{({ resumos: 'Resumos das issues do Jira para entregar a uma IA montar a Sprint Review.', home: 'Suas tarefas do Jira por status, com as sub-tarefas em cascata.', settings: 'Preferências lembradas neste computador.', projects: 'Escolha um projeto para começar ou gerencie as pastas onde eles ficam.', switch: `Pesquise um ramo para trocar ou digite um nome novo para criar.${c.usePman ? ' As dependências são instaladas em seguida, se a opção estiver marcada.' : ''}`, history: 'Navegue pelos commits e veja o que mudou em cada um.', commit: 'Acompanha as alterações pendentes e abre o commit no TortoiseGit.', cherry: 'Leve commits de um ramo para até três destinos, em sequência.', pr: 'Crie os pull requests no Azure com as mensagens dos commits na descrição.', gemini: 'Prepare a documentação da entrega com o Gem da equipe.', jira: 'Revise e execute o encerramento das tarefas no Jira.', jiraReport: 'Acompanhe o que cada pessoa da squad já concluiu no Jira.' })[vm.tab]}</p></div>
       {vm.error && <div className="alert error" role="alert"><strong>Não foi possível concluir</strong><p>{vm.error}</p><button onClick={() => c.set({ error: '' })}>Fechar</button></div>}
       {vm.notice && <div className="alert success" role="status">{vm.notice}</div>}
       <PushWarningDialog c={c} message={vm.pushWarning}/>
@@ -461,6 +461,7 @@ function Settings({ c, vm }: Props) {
       <label className="setting-row"><input type="checkbox" checked={c.useAzure} onChange={e => c.setUseAzure(e.target.checked)}/><div><strong>Usa Azure</strong><p>Mostra o menu Criar pull request.</p></div></label>
       <label className="setting-row"><input type="checkbox" checked={c.useJira} onChange={e => c.setUseJira(e.target.checked)}/><div><strong>Usa Jira</strong><p>Mostra os menus Jira e Relatório jira.</p></div></label>
       {c.useJira && <JiraTokenSetting/>}
+      {c.mostrarCampoChave && <AnthropicKeySetting c={c}/>}
       <label className="setting-row"><input type="checkbox" checked={c.useGemini} onChange={e => c.setUseGemini(e.target.checked)}/><div><strong>Usa GEM DEV</strong><p>Mostra o menu Gemini.</p></div></label>
     </section>
     <section className="card switch-card">
@@ -554,6 +555,31 @@ function JiraTokenSetting() {
     </div>
     {state && <p className={state.kind === 'error' ? 'inline-warning' : 'hint'} role={state.kind === 'error' ? 'alert' : 'status'}>{state.text}</p>}
     <p className="hint">Guardado criptografado pelo Windows, só neste computador. Para gerar: Jira → seu perfil → Tokens de acesso pessoal.</p>
+  </div></div>;
+}
+
+// Campo discreto: só aparece depois de Ctrl+Shift+A em Configurações. A chave fica criptografada no processo principal e nunca volta para a tela.
+function AnthropicKeySetting({ c }: { c: AppController }) {
+  const [chave, setChave] = useState('');
+  const [state, setState] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [working, setWorking] = useState(false);
+  const configured = c.getSnapshot().chaveAnthropicConfigurada;
+  const run = async (action: () => Promise<void>, ok: string) => {
+    setWorking(true); setState(null);
+    try { await action(); setChave(''); setState({ kind: 'ok', text: ok }); }
+    catch (error) { setState({ kind: 'error', text: (error as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }); }
+    finally { setWorking(false); }
+  };
+  return <div className="setting-row jira-token"><div>
+    <strong>Chave da Anthropic</strong>
+    {configured ? <p className="jira-token-ok" role="status">✓ Chave configurada.</p> : <p>Cole a chave de API da Anthropic para gerar os resumos.</p>}
+    <div className="jira-token-form">
+      <input type="password" autoComplete="off" spellCheck={false} aria-label="Chave de API da Anthropic" placeholder={configured ? 'Nova chave (substitui a atual)' : 'Cole a chave aqui'} value={chave} onChange={e => setChave(e.target.value)}/>
+      <button className="primary" disabled={working || chave.trim().length < 20} onClick={() => void run(() => c.salvarChaveAnthropic(chave), 'Chave guardada.')}>{working ? 'Salvando…' : 'Salvar chave'}</button>
+      {configured && <button disabled={working} onClick={() => void run(() => c.limparChaveAnthropic(), 'Chave removida.')}>Remover</button>}
+    </div>
+    {state && <p className={state.kind === 'error' ? 'inline-warning' : 'hint'} role={state.kind === 'error' ? 'alert' : 'status'}>{state.text}</p>}
+    <p className="hint">Guardada criptografada pelo Windows, só neste computador. A variável de ambiente ANTHROPIC_API_KEY, se existir, tem prioridade.</p>
   </div></div>;
 }
 

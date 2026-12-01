@@ -24,6 +24,7 @@ import { gerarZip, processarLote } from './services/resumos';
 import { ResumosCache } from './services/resumosCache';
 import { lerArquivoParaTexto } from './services/resumosArquivo';
 import { extrairChaves } from '../src/models/resumos/chaves';
+import { SequenciaSecreta } from '../src/models/resumos/acesso';
 import { nomeSprint } from '../src/models/resumos/exportacao';
 import { mesclarEdicao } from '../src/models/resumos/tela';
 import type { ResultadoLote } from '../src/models/resumos/tipos';
@@ -134,7 +135,7 @@ function registerIpc() {
     await writeFile(salvar.filePath, gerarZip(ultimoLote, { data: new Date().toISOString().slice(0, 10), versaoPrompt: prompt.versao }));
     return salvar.filePath;
   });
-  handle('app:updateSettings', z.tuple([z.object({ usePman: z.boolean().optional(), useGemini: z.boolean().optional(), useJira: z.boolean().optional(), useAzure: z.boolean().optional(), theme: z.enum(['light', 'dark']).optional(), reviewHistoryPath: z.string().min(1).max(4096).optional(), ui: z.object({ azureOrganizationUrl: z.string().max(2048).optional(), dynamicBranches: z.boolean().optional(), installOnSwitch: z.boolean().optional(), rememberPrDestinations: z.boolean().optional(), prDestinations: z.array(z.string().max(500)).max(4).optional(), rememberBranchBases: z.boolean().optional(), branchBases: z.array(z.string().max(500)).max(4).optional(), jiraSquad: z.array(z.string().min(1).max(200)).max(200).optional(), jiraIgnored: z.array(z.string().min(1).max(200)).max(200).optional(), jiraPeriod: z.number().int().min(-1).max(3650).optional(), jiraFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), jiraTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).optional() })]), patch => controller.exclusive(async () => {
+  handle('app:updateSettings', z.tuple([z.object({ resumosLiberado: z.literal(true).optional(), chaveAnthropicVisivel: z.literal(true).optional(), usePman: z.boolean().optional(), useGemini: z.boolean().optional(), useJira: z.boolean().optional(), useAzure: z.boolean().optional(), theme: z.enum(['light', 'dark']).optional(), reviewHistoryPath: z.string().min(1).max(4096).optional(), ui: z.object({ azureOrganizationUrl: z.string().max(2048).optional(), dynamicBranches: z.boolean().optional(), installOnSwitch: z.boolean().optional(), rememberPrDestinations: z.boolean().optional(), prDestinations: z.array(z.string().max(500)).max(4).optional(), rememberBranchBases: z.boolean().optional(), branchBases: z.array(z.string().max(500)).max(4).optional(), jiraSquad: z.array(z.string().min(1).max(200)).max(200).optional(), jiraIgnored: z.array(z.string().min(1).max(200)).max(200).optional(), jiraPeriod: z.number().int().min(-1).max(3650).optional(), jiraFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), jiraTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).optional() })]), patch => controller.exclusive(async () => {
     const snapshot = await controller.updateSettings(patch);
     applyTheme();
     return snapshot;
@@ -231,6 +232,19 @@ async function createWindow() {
   installTextContextMenu(window);
   gemini = new GeminiBrowser(window, state => { if (window && !window.isDestroyed()) window.webContents.send('gemini:changed', state); });
   jira = new JiraBrowser(window, state => { if (window && !window.isDestroyed()) window.webContents.send('jira:changed', state); });
+  // Atalhos discretos dos resumos para IA, capturados aqui (e não na tela) para valerem com qualquer foco.
+  // Ctrl+Shift+I abriria o DevTools por padrão; o atalho é consumido (o DevTools continua acessível pelo menu do Electron).
+  const sequenciaSecreta = new SequenciaSecreta();
+  window.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.alt || input.meta) return;
+    const tecla = { control: input.control, shift: input.shift, key: input.key };
+    const completou = sequenciaSecreta.tecla(tecla);
+    if (!input.control || !input.shift) return;
+    const letra = input.key.toLowerCase();
+    if (letra === 'i') event.preventDefault();
+    if (completou) window?.webContents.send('resumos:atalho', 'liberar');
+    else if (letra === 'a') window?.webContents.send('resumos:atalho', 'revelarChave');
+  });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
   // Nos testes automatizados (pasta de dados de teste) não há quem clique em OK; o aviso só vale para quem usa o app.

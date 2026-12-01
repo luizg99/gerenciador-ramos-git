@@ -1,9 +1,9 @@
 import type { Api, Branch, CloneSource, Commit, Execution, Progress, PullRequestInfo, RemoteRepository, Snapshot, Status, SwitchMode, TortoiseOptions, UiPreferences } from '../models/domain';
 import { planSchema, targetsFromFields } from '../models/validation';
 import { formatReviewMessage, parseJiraIssue, reviewInputSchema, type ReviewMessage } from '../models/reviewMessage';
-export type Tab = 'home' | 'switch' | 'history' | 'commit' | 'cherry' | 'pr' | 'projects' | 'settings' | 'gemini' | 'jira' | 'jiraReport';
+export type Tab = 'home' | 'switch' | 'history' | 'commit' | 'cherry' | 'pr' | 'projects' | 'settings' | 'gemini' | 'jira' | 'jiraReport' | 'resumos';
 export interface ViewModel {
-  snapshot: Snapshot; tab: Tab; busy: boolean; busyMessage: string; error: string; notice: string; pushWarning: string; status?: Status; branches: Branch[];
+  snapshot: Snapshot; tab: Tab; busy: boolean; busyMessage: string; error: string; notice: string; pushWarning: string; status?: Status; branches: Branch[]; chaveAnthropicConfigurada: boolean;
   switchTarget: string; switchMode: SwitchMode; historyRef: string; history: Commit[];
   tortoiseLocked: boolean; tortoiseOpened: boolean;
   source: string; sourceCommits: Commit[]; selectedCommits: string[]; targets: string[]; review: boolean;
@@ -28,7 +28,7 @@ export class AppController {
   private prLoadToken = 0;
   private prSourcesVersion = 0;
   private state: ViewModel = {
-    snapshot: { settings: { roots: [] }, repositories: [], executions: [] }, tab: 'switch', busy: false, busyMessage: '', error: '', notice: '', pushWarning: '', branches: [],
+    snapshot: { settings: { roots: [] }, repositories: [], executions: [] }, tab: 'switch', busy: false, busyMessage: '', error: '', notice: '', pushWarning: '', branches: [], chaveAnthropicConfigurada: false,
     switchTarget: '', switchMode: 'block', historyRef: 'HEAD', history: [], tortoiseLocked: false, tortoiseOpened: false, source: '', sourceCommits: [], selectedCommits: [], targets: ['', '', ''], review: false,
     progress: [], manualConfirmed: false, loadingRepository: false, loadingHistory: false,
     createBase: '', publishNew: true, installOnSwitch: false, prSource: '', prTarget: '',
@@ -75,6 +75,7 @@ export class AppController {
       }
     });
     const unsubscribeSnapshot = this.api.onSnapshot(snapshot => this.applySnapshot(snapshot));
+    const unsubscribeAtalhos = this.api.onResumosAtalho?.(atalho => { void this.receberAtalho(atalho); }) ?? (() => {});
     // Detecta alterações feitas fora do app (editor, TortoiseGit): a cada 2 s na aba de commit, a cada 15 s nas outras e ao voltar o foco.
     // Cada consulta dispara vários processos do Git (caro no Windows); por isso o intervalo não é menor, e a janela minimizada não consulta.
     let tick = 0;
@@ -82,7 +83,7 @@ export class AppController {
     const onFocus = () => { void this.pollStatus(); };
     const hasWindow = typeof window !== 'undefined';
     if (hasWindow) window.addEventListener('focus', onFocus);
-    void this.initialize(); return () => { unsubscribe(); unsubscribeSnapshot(); clearInterval(timer); if (hasWindow) window.removeEventListener('focus', onFocus); };
+    void this.initialize(); return () => { unsubscribe(); unsubscribeSnapshot(); unsubscribeAtalhos(); clearInterval(timer); if (hasWindow) window.removeEventListener('focus', onFocus); };
   }
   private polling = false;
   // Atualização silenciosa: só mexe na tela se o status (ou o diff aberto) realmente mudou.
@@ -128,7 +129,7 @@ export class AppController {
     finally { if (token === this.loadToken) this.set({ loadingRepository: false }); }
   }
   // Com "Usa Jira" ligado o app abre no Início (quadro de tarefas); sem ele, abre na tela de ramos ou, sem projeto, em Projetos.
-  initialize = async () => { await this.loadInBackground(); if (this.useJira) this.set({ tab: 'home' }); else if (!this.repository) this.set({ tab: 'projects' }); };
+  initialize = async () => { void this.atualizarChaveAnthropic(); await this.loadInBackground(); if (this.useJira) this.set({ tab: 'home' }); else if (!this.repository) this.set({ tab: 'projects' }); };
   // Traz os ramos novos do remoto (git fetch --all --prune); falhas (rede/credenciais) não impedem de usar a lista local.
   // Ações do usuário esperam esse fetch terminar: no processo principal só uma operação roda por vez, e sem isso falhariam com "operação em andamento".
   private remoteFetch?: Promise<void>;
@@ -148,6 +149,21 @@ export class AppController {
   refresh = () => this.action(async () => { await this.refreshData(); await this.fetchRemoteBranches(); }, false, 'Atualizando ramos do remoto…');
   // "Usa pman" fica gravado em settings.json e vale para todo o aplicativo; padrão: desmarcado.
   get usePman() { return this.state.snapshot.settings.usePman ?? false; }
+  // Resumos para IA é uma área discreta: o campo da chave só aparece depois de Ctrl+Shift+A em Configurações e a tela só com chave configurada e a sequência Ctrl+Shift+I, A digitada uma vez.
+  get mostrarCampoChave() { return this.state.snapshot.settings.chaveAnthropicVisivel ?? false; }
+  get mostrarResumos() { return (this.state.snapshot.settings.resumosLiberado ?? false) && this.state.chaveAnthropicConfigurada; }
+  atualizarChaveAnthropic = async () => {
+    try { this.set({ chaveAnthropicConfigurada: (await this.api.resumosChaveStatus()) === 'ok' }); } catch { return; }
+    if (!this.mostrarResumos && this.state.tab === 'resumos') this.set({ tab: this.useJira ? 'home' : 'projects' });
+  };
+  salvarChaveAnthropic = async (chave: string) => { await this.api.resumosSalvarChave(chave.trim()); await this.atualizarChaveAnthropic(); };
+  limparChaveAnthropic = async () => { await this.api.resumosLimparChave(); await this.atualizarChaveAnthropic(); };
+  receberAtalho = async (atalho: 'liberar' | 'revelarChave') => {
+    try {
+      if (atalho === 'revelarChave' && this.state.tab === 'settings' && !this.mostrarCampoChave) this.set({ snapshot: await this.api.updateSettings({ chaveAnthropicVisivel: true }) });
+      if (atalho === 'liberar' && this.state.chaveAnthropicConfigurada && !(this.state.snapshot.settings.resumosLiberado ?? false)) this.set({ snapshot: await this.api.updateSettings({ resumosLiberado: true }) });
+    } catch { /* o atalho é discreto: falha ao gravar não mostra erro */ }
+  };
   get useGemini() { return this.state.snapshot.settings.useGemini ?? false; }
   get useJira() { return this.state.snapshot.settings.useJira ?? false; }
   get theme() { return this.state.snapshot.settings.theme ?? 'dark'; }

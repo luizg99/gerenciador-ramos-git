@@ -3,6 +3,7 @@ import type { Api, Progress, Snapshot } from '../src/models/domain';
 import type { GeminiState } from '../src/models/gemini';
 import type { JiraBrowserState } from '../src/models/jira';
 import type { Progresso } from '../src/models/resumos/tipos';
+import type { AtalhoResumos } from '../src/models/resumos/acesso';
 const call = (name: string, ...args: unknown[]) => ipcRenderer.invoke(name, ...args).then((result: { ok: boolean; value?: unknown; error?: string }) => {
   if (!result.ok) throw new Error(result.error ?? 'Falha na operação.');
   return result.value;
@@ -26,6 +27,7 @@ const api: Api = {
   resumosEditar: (key, edicao) => call('resumos:editar', { key, ...edicao }) as ReturnType<Api['resumosEditar']>,
   resumosExportar: () => call('resumos:exportar') as ReturnType<Api['resumosExportar']>,
   onResumosProgresso: callback => { const listener = (_event: Electron.IpcRendererEvent, progresso: Progresso) => callback(progresso); ipcRenderer.on('resumos:progresso', listener); return () => ipcRenderer.removeListener('resumos:progresso', listener); },
+  onResumosAtalho: callback => { const listener = (_event: Electron.IpcRendererEvent, atalho: AtalhoResumos) => callback(atalho); ipcRenderer.on('resumos:atalho', listener); return () => ipcRenderer.removeListener('resumos:atalho', listener); },
   jiraRequest: (path, method, body) => call('jira:request', path, method ?? 'GET', body) as Promise<unknown>,
   onJiraState: callback => {
     const listener = (_event: Electron.IpcRendererEvent, state: JiraBrowserState) => callback(state);
