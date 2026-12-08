@@ -215,8 +215,9 @@ export class GitService {
   async pullRequestCommitMessages(repo: string, remote: string, source: string, target: string) {
     ref.parse(source); ref.parse(target);
     const from = `refs/remotes/${remote}/${source}`, to = `refs/remotes/${remote}/${target}`;
-    const messages = await this.git(repo, ['log', '--reverse', '--format=%B%x00', `${to}..${from}`, '--']);
-    return messages.split('\0').map(message => message.trim()).filter(Boolean).map(message => `- ${message.replace(/\n/g, '\n  ')}`).join('\n\n');
+    // Igual ao "Add commit messages" do Azure: só o título de cada commit, um por linha.
+    const subjects = await this.git(repo, ['log', '--reverse', '--format=%s', `${to}..${from}`, '--']);
+    return subjects.split('\n').map(subject => subject.trim()).filter(Boolean).map(subject => `- ${subject}`).join('\n');
   }
   // Para cada par: o ramo de origem existe (no remoto, só local ou em lugar nenhum) e quantos commits ele tem que o destino não tem.
   async prBranchInfo(repo: string, remote: string, pairs: { source: string; target: string }[]) {
@@ -226,6 +227,10 @@ export class GitService {
       if (await exists(`refs/heads/${name}`)) return { state: 'local' as const, ref: `refs/heads/${name}` };
       return { state: 'none' as const, ref: '' };
     };
+    // Atualiza do servidor os ramos envolvidos: o destino pode ter recebido PRs concluídos no Azure desde o último fetch.
+    // Ramo que não existe no remoto (só local) faz o fetch falhar; nesse caso segue com o que há localmente.
+    const names = [...new Set(pairs.flatMap(({ source, target }) => { ref.parse(source); ref.parse(target); return [source, target]; }))];
+    await Promise.all(names.map(name => this.git(repo, ['fetch', '--no-tags', remote, `+refs/heads/${name}:refs/remotes/${remote}/${name}`]).catch(() => undefined)));
     return Promise.all(pairs.map(async ({ source, target }) => {
       ref.parse(source); ref.parse(target);
       const [from, to] = await Promise.all([refOf(source), refOf(target)]);

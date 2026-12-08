@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GitService } from '../electron/services/gitService';
 import { prBranchProblem, type PrBranchInfo } from '../src/models/prBranch';
+import path from 'node:path';
 import { change, fixture, git } from './helpers';
 
 const info = (patch: Partial<PrBranchInfo>): PrBranchInfo => ({ source: 'feature', target: 'dev', sourceState: 'remote', targetState: 'remote', ahead: 2, ...patch });
@@ -37,4 +38,22 @@ describe('verificação dos ramos do pull request', () => {
     expect(by['so-local']).toMatchObject({ sourceState: 'local', ahead: 1 });
     expect(by['nao-existe']).toMatchObject({ sourceState: 'none', ahead: null });
   });
+  it('git: busca o remoto antes de contar e descrever, ignorando commits que o destino já recebeu no servidor', async () => {
+    const { root, repo, remote, source } = await fixture();
+    // Outro colega leva a primeira alteração para o dev direto no servidor (como um PR concluído no Azure).
+    const other = path.join(root, 'outro'); await git(root, 'clone', remote, other);
+    await git(other, 'config', 'user.name', 'Outro'); await git(other, 'config', 'user.email', 'outro@example.invalid');
+    await git(other, 'switch', 'dev'); await git(other, 'merge', '--no-ff', '-m', 'Merged PR 1: Primeira', `origin/${source}~1`); await git(other, 'push', 'origin', 'dev');
+    const [item] = await new GitService().prBranchInfo(repo, 'origin', [{ source, target: 'dev' }]);
+    expect(item.ahead).toBe(1);
+    expect(item.description).toBe('- Segunda alteração');
+  });
+  it('git: descrição igual ao "Add commit messages" do Azure: só o título de cada commit, um por linha', async () => {
+    const { repo, source } = await fixture();
+    await git(repo, 'switch', source); await change(repo, 'body.txt', 'x\n', 'Terceira alteração\n\nCorpo longo que o Azure não mostra.');
+    await git(repo, 'push', 'origin', source);
+    const [item] = await new GitService().prBranchInfo(repo, 'origin', [{ source, target: 'dev' }]);
+    expect(item.description).toBe('- Primeira alteração\n- Segunda alteração\n- Terceira alteração');
+  });
 });
+
