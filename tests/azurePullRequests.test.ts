@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AzurePullRequests } from '../electron/services/azurePullRequests';
+import { AzureIndisponivel, AzurePullRequests } from '../electron/services/azurePullRequests';
 const webUrl = 'https://totvstfs.visualstudio.com/Linha-Winthor/_git/VA41-PCSIS4139';
 const info = { webUrl, remote: 'origin', remoteUrl: webUrl, defaultTarget: 'master' };
 const pull = (target: string, id: number) => ({ pullRequestId: id, sourceRefName: 'refs/heads/hotfix/DDVENDAS-61611', targetRefName: `refs/heads/${target}`, status: 'active' });
@@ -103,22 +103,55 @@ describe('Consulta automática de PRs Azure', () => {
 });
 
 describe('Commits da origem que faltam no destino, pela API do Azure', () => {
+  // Responde como o Azure: refs (filtro por prefixo, sem diferenciar maiúsculas), lista de commits e commit completo.
+  const azure = (commits: { commitId: string; comment: string; commentTruncated?: boolean }[], full: Record<string, string> = {}, branches = ['feature/x', 'dev']) =>
+    vi.fn<typeof fetch>(async input => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/refs')) {
+        const prefix = 'refs/' + url.searchParams.get('filter')!.toLowerCase();
+        return Response.json({ value: branches.map(name => ({ name: `refs/heads/${name}` })).filter(ref => ref.name.toLowerCase().startsWith(prefix)) });
+      }
+      const one = /\/commits\/([^/]+)$/.exec(url.pathname);
+      if (one) return Response.json({ commitId: one[1], comment: full[one[1]] });
+      return Response.json({ count: commits.length, value: commits });
+    });
   it('pede os commits da origem que não estão no destino e devolve só o título, do mais antigo ao mais novo', async () => {
-    const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ count: 2, value: [
-      { commitId: 'b', comment: 'Segundo commit\n\nCorpo longo', commentTruncated: true },
-      { commitId: 'a', comment: 'Primeiro commit' }
-    ] }));
+    const request = azure([{ commitId: 'b', comment: 'Segundo commit\n\nCorpo longo' }, { commitId: 'a', comment: 'Primeiro commit' }]);
     const result = await new AzurePullRequests(async () => 'Bearer token', request).commitTitles('repo', info, 'feature/x', 'dev');
     expect(result).toEqual({ ahead: 2, description: '- Primeiro commit\n- Segundo commit' });
-    const url = new URL(String(request.mock.calls[0][0]));
+    const url = request.mock.calls.map(call => new URL(String(call[0]))).find(item => item.pathname.endsWith('/commits'))!;
     expect(url.pathname).toContain('/_apis/git/repositories/VA41-PCSIS4139/commits');
     expect(url.searchParams.get('searchCriteria.itemVersion.version')).toBe('feature/x');
     expect(url.searchParams.get('searchCriteria.itemVersion.versionType')).toBe('branch');
     expect(url.searchParams.get('searchCriteria.compareVersion.version')).toBe('dev');
     expect(url.searchParams.get('searchCriteria.compareVersion.versionType')).toBe('branch');
   });
-  it('falha (para o app usar o caminho pelo git) quando o Azure não responde bem', async () => {
-    const request = vi.fn<typeof fetch>().mockResolvedValue(new Response('', { status: 404 }));
-    await expect(new AzurePullRequests(async () => 'Bearer token', request).commitTitles('repo', info, 'so-local', 'dev')).rejects.toThrow();
+  it('título em mais de uma linha vira uma linha só, como o %s do git', async () => {
+    const request = azure([{ commitId: 'a', comment: 'Corrige X\ne também Y\n\ncorpo' }]);
+    expect((await new AzurePullRequests(async () => 'Bearer token', request).commitTitles('repo', info, 'feature/x', 'dev')).description).toBe('- Corrige X e também Y');
+  });
+  it('mensagem cortada pelo Azure antes do fim do título busca o commit completo', async () => {
+    const longo = 'Título muito longo '.repeat(10).trim();
+    const request = azure([{ commitId: 'a', comment: longo.slice(0, 100), commentTruncated: true }], { a: `${longo}\n\ncorpo` });
+    expect((await new AzurePullRequests(async () => 'Bearer token', request).commitTitles('repo', info, 'feature/x', 'dev')).description).toBe(`- ${longo}`);
+  });
+  it('nome com maiúsculas diferentes do ramo real não conta como existente no servidor', async () => {
+    const request = azure([{ commitId: 'a', comment: 'X' }]);
+    await expect(new AzurePullRequests(async () => 'Bearer token', request).commitTitles('repo', info, 'Feature/X', 'dev')).rejects.toThrow();
+  });
+  it('pede a credencial uma vez só para vários pares', async () => {
+    const authorization = vi.fn(async () => 'Bearer token');
+    const service = new AzurePullRequests(authorization, azure([{ commitId: 'a', comment: 'X' }]));
+    await Promise.all([service.commitTitles('repo', info, 'feature/x', 'dev'), service.commitTitles('repo', info, 'feature/x', 'dev')]);
+    expect(authorization).toHaveBeenCalledTimes(1);
+  });
+  it('falha de rede ou de autenticação é marcada como Azure indisponível; ramo inexistente não', async () => {
+    const offline = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('fetch failed'));
+    await expect(new AzurePullRequests(async () => 'Bearer token', offline).commitTitles('repo', info, 'feature/x', 'dev')).rejects.toBeInstanceOf(AzureIndisponivel);
+    const denied = vi.fn<typeof fetch>().mockResolvedValue(new Response('', { status: 401 }));
+    await expect(new AzurePullRequests(async () => 'Bearer token', denied).commitTitles('repo', info, 'feature/x', 'dev')).rejects.toBeInstanceOf(AzureIndisponivel);
+    const missing = azure([], {}, ['dev']);
+    const error = await new AzurePullRequests(async () => 'Bearer token', missing).commitTitles('repo', info, 'so-local', 'dev').catch(e => e);
+    expect(error).toBeInstanceOf(Error); expect(error).not.toBeInstanceOf(AzureIndisponivel);
   });
 });

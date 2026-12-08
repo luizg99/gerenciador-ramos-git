@@ -22,3 +22,9 @@ export function withAzureCommits(local: PrBranchInfo[], azure: ({ ahead: number;
     return found ? { ...item, sourceState: 'remote', targetState: 'remote', ahead: found.ahead, description: found.description || undefined } : item;
   });
 }
+
+// Depois de uma falha de rede ou credencial, deixa o Azure de lado por 2 minutos e vai direto pelo git (sem esperar o tempo limite a cada mudança na tela).
+export function azureGate(now: () => number = Date.now, pauseMs = 120_000) {
+  let until = 0;
+  return { available: () => now() >= until, failed: () => { until = now() + pauseMs; } };
+}

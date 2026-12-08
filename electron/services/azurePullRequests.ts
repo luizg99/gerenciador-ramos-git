@@ -30,30 +30,59 @@ export function gitAuthorization(repo: string, webUrl: string): Promise<string> 
 }
 
 const responseSchema = z.object({ value: z.array(z.object({ pullRequestId: z.number().int().positive(), sourceRefName: z.string(), targetRefName: z.string(), status: z.string() })) });
+// Rede, tempo esgotado ou credencial: o Azure não está respondendo (diferente de um ramo que não existe lá).
+export class AzureIndisponivel extends Error {}
+// Título como o %s do git: o primeiro parágrafo da mensagem, numa linha só.
+const subjectOf = (message: string) => message.replace(/\r\n/g, '\n').trim().split(/\n\s*\n/)[0].split('\n').map(line => line.trim()).filter(Boolean).join(' ');
+const commitSchema = z.object({ commitId: z.string(), comment: z.string(), commentTruncated: z.boolean().optional() });
 export class AzurePullRequests {
+  private cachedAuthorization?: Promise<string>;
   constructor(private authorization = gitAuthorization, private request: typeof fetch = fetch) {}
   // Commits da origem que o destino não tem, calculados no servidor (rápido como o site, sem git fetch).
   // Devolve o mesmo texto do "Add commit messages": só o título de cada commit, do mais antigo ao mais novo.
-  // Qualquer falha lança erro: quem chama volta para o cálculo pelo git.
+  // Qualquer falha lança erro e quem chama volta para o cálculo pelo git; AzureIndisponivel = rede, tempo ou credencial.
   async commitTitles(repo: string, info: PullRequestInfo, source: string, target: string): Promise<{ ahead: number; description: string }> {
     if (!info.webUrl) throw new Error('O remoto deste repositório não é do Azure DevOps.');
     const web = new URL(info.webUrl);
     const marker = web.pathname.indexOf('/_git/');
     if (web.protocol !== 'https:' || marker < 0) throw new Error('O remoto deste repositório não é do Azure DevOps.');
+    const base = `${web.origin}${web.pathname.slice(0, marker)}/_apis/git/repositories/${web.pathname.slice(marker + 6)}`;
+    // Uma credencial por consulta da tela, compartilhada entre os pares.
+    this.cachedAuthorization ??= this.authorization(repo, info.webUrl).catch(error => { this.cachedAuthorization = undefined; throw new AzureIndisponivel((error as Error).message); });
+    const authorization = await this.cachedAuthorization;
+    const get = async (path: string, params: Record<string, string> = {}) => {
+      const url = new URL(`${base}${path}`);
+      url.search = new URLSearchParams({ 'api-version': '7.1', ...params }).toString();
+      let response: Response;
+      try { response = await this.request(url, { headers: { Authorization: authorization, Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(8000) }); }
+      catch (error) { throw new AzureIndisponivel((error as Error).message); }
+      if (response.status === 401 || response.status === 403 || response.status >= 300 && response.status < 400 || response.status >= 500) throw new AzureIndisponivel(`O Azure retornou HTTP ${response.status}.`);
+      if (!response.ok) throw new Error(`O Azure retornou HTTP ${response.status} ao listar os commits.`);
+      return response.json();
+    };
+    // O Azure não diferencia maiúsculas no nome do ramo, o git sim: só vale se o ramo existir com o nome exato.
+    const exists = async (name: string) => {
+      const parsed = z.object({ value: z.array(z.object({ name: z.string() })) }).safeParse(await get('/refs', { filter: `heads/${name}` }));
+      return parsed.success && parsed.data.value.some(ref => ref.name === `refs/heads/${name}`);
+    };
     const limit = 1000;
-    const url = new URL(`${web.origin}${web.pathname.slice(0, marker)}/_apis/git/repositories/${web.pathname.slice(marker + 6)}/commits`);
-    url.search = new URLSearchParams({
-      'api-version': '7.1', 'searchCriteria.$top': String(limit),
+    const [sourceExists, targetExists, listed] = await Promise.all([exists(source), exists(target), get('/commits', {
+      'searchCriteria.$top': String(limit),
       'searchCriteria.itemVersion.version': source, 'searchCriteria.itemVersion.versionType': 'branch',
       'searchCriteria.compareVersion.version': target, 'searchCriteria.compareVersion.versionType': 'branch'
-    }).toString();
-    const authorization = await this.authorization(repo, info.webUrl);
-    const response = await this.request(url, { headers: { Authorization: authorization, Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(15000) });
-    if (!response.ok) throw new Error(`O Azure retornou HTTP ${response.status} ao listar os commits.`);
-    const parsed = z.object({ value: z.array(z.object({ comment: z.string() })) }).safeParse(await response.json());
+    })]);
+    if (!sourceExists || !targetExists) throw new Error('Ramo não encontrado no Azure com esse nome exato.');
+    const parsed = z.object({ value: z.array(commitSchema) }).safeParse(listed);
     if (!parsed.success) throw new Error('Resposta inválida do Azure ao listar os commits.');
     if (parsed.data.value.length >= limit) throw new Error('Commits demais para listar pelo Azure.');
-    const titles = parsed.data.value.map(commit => commit.comment.split('\n')[0].trim()).filter(Boolean).reverse();
+    // A lista corta mensagens longas: se o corte cai antes do fim do título, busca o commit completo.
+    const comments = await Promise.all(parsed.data.value.map(async commit => {
+      if (!commit.commentTruncated || /\n\s*\n/.test(commit.comment)) return commit.comment;
+      const full = commitSchema.safeParse(await get(`/commits/${encodeURIComponent(commit.commitId)}`));
+      if (!full.success) throw new Error('Resposta inválida do Azure ao ler um commit.');
+      return full.data.comment;
+    }));
+    const titles = comments.map(subjectOf).filter(Boolean).reverse();
     return { ahead: parsed.data.value.length, description: titles.map(title => `- ${title}`).join('\n') };
   }
   async create(repo: string, info: PullRequestInfo, input: { source: string; target: string }[], describe: (source: string, target: string) => Promise<string>, overrides: (string | null)[] = []): Promise<CreatedPullRequests> {

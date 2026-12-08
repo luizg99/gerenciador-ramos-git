@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GitService } from '../electron/services/gitService';
-import { prBranchProblem, withAzureCommits, type PrBranchInfo } from '../src/models/prBranch';
+import { azureGate, prBranchProblem, withAzureCommits, type PrBranchInfo } from '../src/models/prBranch';
 import path from 'node:path';
 import { change, fixture, git } from './helpers';
 
@@ -81,10 +81,23 @@ describe('junta a resposta do Azure com o que há localmente', () => {
   it('sem commits no Azure, ahead 0 e sem descrição', () => {
     expect(withAzureCommits([local({})], [{ ahead: 0, description: '' }])?.[0]).toMatchObject({ ahead: 0, description: undefined });
   });
+  it('ramo que parecia só local mas o Azure conhece: vale o Azure (já está publicado)', () => {
+    expect(withAzureCommits([local({ sourceState: 'local', ahead: 3 })], [{ ahead: 1, description: '- A' }])?.[0]).toMatchObject({ sourceState: 'remote', ahead: 1, description: '- A' });
+  });
   it('ramo só local: o Azure não o conhece e vale o cálculo local', () => {
     expect(withAzureCommits([local({ sourceState: 'local', ahead: 1 })], [null])).toEqual([local({ sourceState: 'local', ahead: 1 })]);
   });
   it('Azure falhou para um ramo publicado: precisa do caminho pelo git', () => {
     expect(withAzureCommits([local({}), local({ target: 'main' })], [{ ahead: 1, description: '- A' }, null])).toBeNull();
+  });
+});
+
+describe('pausa nas consultas ao Azure depois de uma falha de rede', () => {
+  it('fica 2 minutos sem tentar o Azure e depois tenta de novo', () => {
+    let now = 0; const gate = azureGate(() => now);
+    expect(gate.available()).toBe(true);
+    gate.failed(); expect(gate.available()).toBe(false);
+    now = 119_000; expect(gate.available()).toBe(false);
+    now = 121_000; expect(gate.available()).toBe(true);
   });
 });
