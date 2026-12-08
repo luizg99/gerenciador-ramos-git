@@ -520,11 +520,7 @@ a:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-off
 .jira-flow-body>.card-actions{position:sticky;bottom:-16px;z-index:2;background:var(--panel);border-top:1px solid var(--line);padding:12px 0;margin-top:20px;flex-wrap:wrap;justify-content:flex-start}
 .jira-estimate-field input.jira-estimate-input{width:140px;max-width:100%}
 .jira-flow-body>.confirm-discard{margin:16px 0}
-.jira-empty{padding:40px 20px;text-align:center;border:1px dashed var(--line-strong);border-radius:10px;margin-top:24px;color:var(--muted)}
-.jira-empty>span{display:block;font-size:30px;color:var(--accent);margin-bottom:12px}
-.jira-empty h3{font-size:14px;color:var(--text)}
-.jira-empty p{font-size:12px;max-width:40ch;margin:10px auto}
-.jira-empty small{font-size:11px}
+.jira-empty{margin-top:20px}
 .jira-browser-address{margin-top:10px}
 .jira-browser>.card-heading>div:last-child{flex-shrink:0;display:flex;flex-wrap:wrap;gap:4px}
 .jira-browser>.card-heading button{white-space:nowrap}
@@ -848,7 +844,6 @@ dialog{border:0}
 /* Jira, Gemini e relatório: mesmos cartões suaves */
 .jira-flow-body>.card,.jira-related,.jira-candidates,.jira-new-worklogs .jira-toolbar,.jira-pending{border:0;background:var(--panel-2)}
 .jira-worklog{border:0;background:var(--bg)}
-.jira-empty{border:1.5px dashed var(--line-strong);border-radius:18px}
 .gemini-toolbar{border:0;background:var(--panel);border-radius:18px}
 .gemini-preview{border:0}
 .report-kpis div{border:0;background:var(--panel);border-radius:18px;padding:18px}
@@ -1104,15 +1099,10 @@ nav button[aria-label="Início"]{margin-bottom:12px}
 .jira-token-ok{display:inline-block;margin:6px 0;padding:6px 12px;border-radius:10px;font-weight:600;color:#30d158;background:color-mix(in srgb,#30d158 16%,transparent)}
 
 
-/* Aviso do token no topo da aba Jira: chamativo de propósito, some quando o token é configurado */
-.jira-token-banner{display:flex;align-items:center;gap:14px;margin:0 0 14px;padding:16px 20px;border-radius:14px;background:#ff9f0a;color:#1c1c1e;box-shadow:0 0 0 3px color-mix(in srgb,#ff9f0a 35%,transparent);animation:jira-token-pulse 2.2s ease-in-out infinite}
-.jira-token-banner-icon{font-size:24px;line-height:1}
-.jira-token-banner strong{flex:1;font-size:17px;font-weight:700}
-.jira-token-banner button{background:#1c1c1e;color:#fff;font-weight:700;padding:10px 18px;border-radius:980px}
-.jira-token-banner button:hover:not(:disabled){background:#000}
-.jira-token-banner + .jira-layout{height:max(440px,calc(100vh - 240px))}
-@keyframes jira-token-pulse{0%,100%{box-shadow:0 0 0 3px color-mix(in srgb,#ff9f0a 35%,transparent)}50%{box-shadow:0 0 0 8px color-mix(in srgb,#ff9f0a 12%,transparent)}}
-@media (prefers-reduced-motion:reduce){.jira-token-banner{animation:none}}
+/* Nota do token na aba Jira: uma linha discreta; some quando o token é configurado */
+.jira-token-note{margin:0 0 12px;font-size:13px;color:var(--muted);display:flex;align-items:center;gap:4px}
+.jira-token-note .quiet{padding:4px 8px}
+.jira-token-note + .jira-layout{height:max(440px,calc(100vh - 200px))}
 
 .my-tasks-picker{margin:8px 0 0}
 
