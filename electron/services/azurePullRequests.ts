@@ -61,29 +61,37 @@ export class AzurePullRequests {
       return response.json();
     };
     // O Azure não diferencia maiúsculas no nome do ramo, o git sim: só vale se o ramo existir com o nome exato.
-    const exists = async (name: string) => {
-      const parsed = z.object({ value: z.array(z.object({ name: z.string() })) }).safeParse(await get('/refs', { filter: `heads/${name}` }));
-      return parsed.success && parsed.data.value.some(ref => ref.name === `refs/heads/${name}`);
+    // Devolve o commit da ponta do ramo (undefined = não existe com esse nome).
+    const tipOf = async (name: string) => {
+      const parsed = z.object({ value: z.array(z.object({ name: z.string(), objectId: z.string() })) }).safeParse(await get('/refs', { filter: `heads/${name}` }));
+      return parsed.success ? parsed.data.value.find(ref => ref.name === `refs/heads/${name}`)?.objectId : undefined;
     };
     const limit = 1000;
-    const [sourceExists, targetExists, listed] = await Promise.all([exists(source), exists(target), get('/commits', {
-      'searchCriteria.$top': String(limit),
-      'searchCriteria.itemVersion.version': source, 'searchCriteria.itemVersion.versionType': 'branch',
-      'searchCriteria.compareVersion.version': target, 'searchCriteria.compareVersion.versionType': 'branch'
-    })]);
-    if (!sourceExists || !targetExists) throw new Error('Ramo não encontrado no Azure com esse nome exato.');
-    const parsed = z.object({ value: z.array(commitSchema) }).safeParse(listed);
-    if (!parsed.success) throw new Error('Resposta inválida do Azure ao listar os commits.');
-    if (parsed.data.value.length >= limit) throw new Error('Commits demais para listar pelo Azure.');
+    const list = async (item: string, compare: string) => {
+      const parsed = z.object({ value: z.array(commitSchema) }).safeParse(await get('/commits', {
+        'searchCriteria.$top': String(limit),
+        'searchCriteria.itemVersion.version': item, 'searchCriteria.itemVersion.versionType': 'branch',
+        'searchCriteria.compareVersion.version': compare, 'searchCriteria.compareVersion.versionType': 'branch'
+      }));
+      if (!parsed.success) throw new Error('Resposta inválida do Azure ao listar os commits.');
+      return parsed.data.value;
+    };
+    // A documentação não deixa claro em que ordem o Azure compara os dois ramos, e a ordem errada devolve os commits do destino.
+    // Por isso pede as duas e fica com a lista que contém a ponta da origem; se nenhuma tiver (ou se der vazio), o app confere pelo git.
+    const [sourceTip, targetTip, first, second] = await Promise.all([tipOf(source), tipOf(target), list(target, source), list(source, target)]);
+    if (!sourceTip || !targetTip) throw new Error('Ramo não encontrado no Azure com esse nome exato.');
+    const commits = [first, second].find(candidate => candidate.some(commit => commit.commitId === sourceTip));
+    if (!commits) throw new Error('O Azure não confirmou os commits da origem.');
+    if (commits.length >= limit) throw new Error('Commits demais para listar pelo Azure.');
     // A lista corta mensagens longas: se o corte cai antes do fim do título, busca o commit completo.
-    const comments = await Promise.all(parsed.data.value.map(async commit => {
+    const comments = await Promise.all(commits.map(async commit => {
       if (!commit.commentTruncated || /\n\s*\n/.test(commit.comment)) return commit.comment;
       const full = commitSchema.safeParse(await get(`/commits/${encodeURIComponent(commit.commitId)}`));
       if (!full.success) throw new Error('Resposta inválida do Azure ao ler um commit.');
       return full.data.comment;
     }));
     const titles = comments.map(subjectOf).filter(Boolean).reverse();
-    return { ahead: parsed.data.value.length, description: titles.map(title => `- ${title}`).join('\n') };
+    return { ahead: commits.length, description: titles.map(title => `- ${title}`).join('\n') };
   }
   async create(repo: string, info: PullRequestInfo, input: { source: string; target: string }[], describe: (source: string, target: string) => Promise<string>, overrides: (string | null)[] = []): Promise<CreatedPullRequests> {
     const pairs = prPairsSchema.parse(input);

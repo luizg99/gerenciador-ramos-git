@@ -103,28 +103,37 @@ describe('Consulta automática de PRs Azure', () => {
 });
 
 describe('Commits da origem que faltam no destino, pela API do Azure', () => {
-  // Responde como o Azure: refs (filtro por prefixo, sem diferenciar maiúsculas), lista de commits e commit completo.
-  const azure = (commits: { commitId: string; comment: string; commentTruncated?: boolean }[], full: Record<string, string> = {}, branches = ['feature/x', 'dev']) =>
+  // Responde como o Azure: refs (filtro por prefixo, sem diferenciar maiúsculas, com o commit da ponta), lista de commits e commit completo.
+  // commits = os da origem que faltam no destino (o primeiro é a ponta da origem). Em qual ordem de parâmetros o Azure
+  // devolve essa lista não está claro na documentação: 'compare' = os do compareVersion que faltam no itemVersion; 'item' = o contrário.
+  const azure = (commits: { commitId: string; comment: string; commentTruncated?: boolean }[], full: Record<string, string> = {}, branches = ['feature/x', 'dev'], mode: 'compare' | 'item' = 'compare') =>
     vi.fn<typeof fetch>(async input => {
       const url = new URL(String(input));
+      const tips: Record<string, string> = { 'feature/x': commits[0]?.commitId ?? 'base', dev: 't1' };
       if (url.pathname.endsWith('/refs')) {
         const prefix = 'refs/' + url.searchParams.get('filter')!.toLowerCase();
-        return Response.json({ value: branches.map(name => ({ name: `refs/heads/${name}` })).filter(ref => ref.name.toLowerCase().startsWith(prefix)) });
+        return Response.json({ value: branches.map(name => ({ name: `refs/heads/${name}`, objectId: tips[name] ?? 'zzz' })).filter(ref => ref.name.toLowerCase().startsWith(prefix)) });
       }
       const one = /\/commits\/([^/]+)$/.exec(url.pathname);
       if (one) return Response.json({ commitId: one[1], comment: full[one[1]] });
-      return Response.json({ count: commits.length, value: commits });
+      const item = url.searchParams.get('searchCriteria.itemVersion.version'), compare = url.searchParams.get('searchCriteria.compareVersion.version');
+      const newer = mode === 'compare' ? compare : item;
+      const value = newer === 'feature/x' ? commits : [{ commitId: 't1', comment: 'Merged PR 1: commit do destino' }];
+      return Response.json({ count: value.length, value });
     });
-  it('pede os commits da origem que não estão no destino e devolve só o título, do mais antigo ao mais novo', async () => {
-    const request = azure([{ commitId: 'b', comment: 'Segundo commit\n\nCorpo longo' }, { commitId: 'a', comment: 'Primeiro commit' }]);
-    const result = await new AzurePullRequests(async () => 'Bearer token', request).commitTitles('repo', info, 'feature/x', 'dev');
-    expect(result).toEqual({ ahead: 2, description: '- Primeiro commit\n- Segundo commit' });
-    const url = request.mock.calls.map(call => new URL(String(call[0]))).find(item => item.pathname.endsWith('/commits'))!;
-    expect(url.pathname).toContain('/_apis/git/repositories/VA41-PCSIS4139/commits');
-    expect(url.searchParams.get('searchCriteria.itemVersion.version')).toBe('feature/x');
-    expect(url.searchParams.get('searchCriteria.itemVersion.versionType')).toBe('branch');
-    expect(url.searchParams.get('searchCriteria.compareVersion.version')).toBe('dev');
-    expect(url.searchParams.get('searchCriteria.compareVersion.versionType')).toBe('branch');
+  for (const mode of ['compare', 'item'] as const) {
+    it(`devolve os commits da origem (não os do destino), do mais antigo ao mais novo, seja qual for a ordem que o Azure usa (${mode})`, async () => {
+      const request = azure([{ commitId: 'b', comment: 'Segundo commit\n\nCorpo longo' }, { commitId: 'a', comment: 'Primeiro commit' }], {}, undefined, mode);
+      const result = await new AzurePullRequests(async () => 'Bearer token', request).commitTitles('repo', info, 'feature/x', 'dev');
+      expect(result).toEqual({ ahead: 2, description: '- Primeiro commit\n- Segundo commit' });
+      const url = request.mock.calls.map(call => new URL(String(call[0]))).find(item => item.pathname.endsWith('/commits'))!;
+      expect(url.pathname).toContain('/_apis/git/repositories/VA41-PCSIS4139/commits');
+      expect(url.searchParams.get('searchCriteria.itemVersion.versionType')).toBe('branch');
+      expect(url.searchParams.get('searchCriteria.compareVersion.versionType')).toBe('branch');
+    });
+  }
+  it('lista vazia ou sem a ponta da origem não é confiável: falha para o app conferir pelo git', async () => {
+    await expect(new AzurePullRequests(async () => 'Bearer token', azure([])).commitTitles('repo', info, 'feature/x', 'dev')).rejects.toThrow();
   });
   it('título em mais de uma linha vira uma linha só, como o %s do git', async () => {
     const request = azure([{ commitId: 'a', comment: 'Corrige X\ne também Y\n\ncorpo' }]);
