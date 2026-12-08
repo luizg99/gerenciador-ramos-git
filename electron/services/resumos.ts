@@ -12,6 +12,8 @@ export type { Progresso, ResultadoLote } from '../../src/models/resumos/tipos';
 export type DepsLote = {
   get: JiraGet; resumir: (entrada: EntradaResumo) => Promise<ResumoLlm>; cache: ResumosCache; modelo: string;
   ignorarRegressivo: boolean; reprocessar: boolean; versaoPrompt: string; onProgresso: (progresso: Progresso) => void;
+  // Versão gravada antes de o cache separar por modelo: ainda vale como cache para o modelo padrão.
+  versaoLegada?: string;
   esperar?: (ms: number) => Promise<void>; concorrencia?: number;
 };
 
@@ -57,7 +59,7 @@ export async function processarLote(chaves: string[], deps: DepsLote): Promise<R
     try {
       const issue = await buscarIssue(deps.get, key, campos);
       if (parecePular(issue.summary, deps.ignorarRegressivo)) { ignoradas.push(key); return; }
-      const emCache = deps.reprocessar ? undefined : await deps.cache.get(key, issue.updated, deps.versaoPrompt);
+      const emCache = deps.reprocessar ? undefined : await deps.cache.get(key, issue.updated, deps.versaoPrompt) ?? (deps.versaoLegada ? await deps.cache.get(key, issue.updated, deps.versaoLegada) : undefined);
       if (emCache) { resultados.set(indice, emCache); return; }
       const { relevantes, versoesCi } = limparComentarios(issue.comentarios);
       const { textoLimpo, campos: camposLimpos } = prepararTexto(issue, relevantes);

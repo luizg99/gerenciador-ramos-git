@@ -219,25 +219,37 @@ export class GitService {
     const subjects = await this.git(repo, ['log', '--reverse', '--format=%s', `${to}..${from}`, '--']);
     return subjects.split('\n').map(subject => subject.trim()).filter(Boolean).map(subject => `- ${subject}`).join('\n');
   }
+  // Atualiza do servidor, numa chamada só, os ramos usados nos PRs; apaga a cópia local dos que já não existem lá.
+  // Devolve false quando não deu para falar com o remoto (rede, credencial, tempo esgotado).
+  async fetchBranches(repo: string, remote: string, names: string[]): Promise<boolean> {
+    try {
+      const listed = await this.git(repo, ['ls-remote', '--heads', remote, ...names.map(name => `refs/heads/${name}`)], undefined, 30000);
+      const onServer = new Set(listed.split('\n').map(line => line.split('\t')[1]?.trim() ?? '').filter(name => name.startsWith('refs/heads/')).map(name => name.slice('refs/heads/'.length)));
+      for (const name of names) if (!onServer.has(name)) await this.git(repo, ['update-ref', '-d', `refs/remotes/${remote}/${name}`]).catch(() => undefined);
+      const present = names.filter(name => onServer.has(name));
+      if (present.length) await this.git(repo, ['fetch', '--no-tags', remote, ...present.map(name => `+refs/heads/${name}:refs/remotes/${remote}/${name}`)], undefined, 60000);
+      return true;
+    } catch { return false; }
+  }
   // Para cada par: o ramo de origem existe (no remoto, só local ou em lugar nenhum) e quantos commits ele tem que o destino não tem.
-  async prBranchInfo(repo: string, remote: string, pairs: { source: string; target: string }[]) {
+  // fetch = false quando outra operação está em andamento: usa só o que há localmente, sem descrição (que poderia estar desatualizada).
+  async prBranchInfo(repo: string, remote: string, pairs: { source: string; target: string }[], fetch = true) {
     const exists = (name: string) => this.git(repo, ['rev-parse', '--verify', '--quiet', `${name}^{commit}`]).then(() => true).catch(() => false);
     const refOf = async (name: string) => {
       if (await exists(`refs/remotes/${remote}/${name}`)) return { state: 'remote' as const, ref: `refs/remotes/${remote}/${name}` };
       if (await exists(`refs/heads/${name}`)) return { state: 'local' as const, ref: `refs/heads/${name}` };
       return { state: 'none' as const, ref: '' };
     };
-    // Atualiza do servidor os ramos envolvidos: o destino pode ter recebido PRs concluídos no Azure desde o último fetch.
-    // Ramo que não existe no remoto (só local) faz o fetch falhar; nesse caso segue com o que há localmente.
+    // O destino pode ter recebido PRs concluídos no Azure desde o último fetch: sem dados frescos, não monta a descrição.
     const names = [...new Set(pairs.flatMap(({ source, target }) => { ref.parse(source); ref.parse(target); return [source, target]; }))];
-    await Promise.all(names.map(name => this.git(repo, ['fetch', '--no-tags', remote, `+refs/heads/${name}:refs/remotes/${remote}/${name}`]).catch(() => undefined)));
+    const fresh = fetch && await this.fetchBranches(repo, remote, names);
     return Promise.all(pairs.map(async ({ source, target }) => {
       ref.parse(source); ref.parse(target);
       const [from, to] = await Promise.all([refOf(source), refOf(target)]);
       let ahead: number | null = null;
       if (from.state !== 'none' && to.state !== 'none') ahead = Number((await this.git(repo, ['rev-list', '--count', `${to.ref}..${from.ref}`, '--']).catch(() => '')).trim()) || 0;
       // undefined = não foi possível ler o texto (a tela então deixa o servidor gerar na hora de criar).
-      const description = from.state === 'remote' && to.state === 'remote' && ahead ? await this.pullRequestCommitMessages(repo, remote, source, target).catch(() => undefined) : undefined;
+      const description = fresh && from.state === 'remote' && to.state === 'remote' && ahead ? await this.pullRequestCommitMessages(repo, remote, source, target).catch(() => undefined) : undefined;
       return { source, target, sourceState: from.state, targetState: to.state, ahead, description };
     }));
   }

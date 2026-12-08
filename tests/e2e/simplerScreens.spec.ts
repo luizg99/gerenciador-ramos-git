@@ -119,3 +119,15 @@ test('Cherry-pick: revisar abre uma janela; Cancelar fecha e Aprovar executa e f
   await expect(dialog).toBeHidden();
   await expect(page.locator('section.execution')).toBeFocused({ timeout: 15000 });
 });
+
+test('Cherry-pick: se a sequência não consegue começar, a janela de revisão continua aberta com o erro', async () => {
+  const { page } = await launch(gitOnly, { dirty: true });
+  await menu(page, 'Cherry-pick');
+  await page.getByLabel('Selecionar Segunda alteração').check();
+  await page.getByLabel('Destino 1', { exact: true }).fill('dev');
+  await page.getByRole('button', { name: 'Revisar sequência' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Revisar sequência' });
+  await dialog.getByRole('button', { name: 'Aprovar sequência' }).click();
+  await expect(dialog.getByRole('alert')).toBeVisible({ timeout: 15000 });
+  await expect(dialog).toBeVisible();
+});

@@ -162,6 +162,8 @@ export class AppController {
       if (atalho === 'revelarChave' && this.state.tab === 'settings') this.set({ snapshot: await this.api.updateSettings({ chaveAnthropicVisivel: !this.mostrarCampoChave }) });
       if (atalho === 'liberar') {
         const liberado = this.state.snapshot.settings.resumosLiberado ?? false;
+        // Ocultar no meio de um lote apagaria o progresso e o resultado da tela: só oculta com nada em processamento.
+        if (liberado && await this.api.resumosEmAndamento()) return;
         if (liberado || this.state.chaveAnthropicConfigurada) this.set({ snapshot: await this.api.updateSettings({ resumosLiberado: !liberado }) });
         if (!this.mostrarResumos && this.state.tab === 'resumos') this.set({ tab: this.useJira ? 'home' : 'projects' });
       }

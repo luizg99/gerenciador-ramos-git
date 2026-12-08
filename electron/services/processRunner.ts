@@ -30,9 +30,11 @@ export function runProcess(command: string, args: string[], cwd: string, onOutpu
     });
   });
 }
-const allowed = new Set(['status', 'symbolic-ref', 'branch', 'switch', 'stash', 'log', 'show', 'diff', 'write-tree', 'add', 'restore', 'rm', 'commit', 'push', 'fetch', 'cherry-pick', 'rev-parse', 'for-each-ref', 'rev-list', 'merge', 'merge-base', 'config', 'remote', 'check-ref-format', 'apply']);
-export function runGit(repo: string, args: string[], input?: string): Promise<string> {
+const allowed = new Set(['status', 'symbolic-ref', 'branch', 'switch', 'stash', 'log', 'show', 'diff', 'write-tree', 'add', 'restore', 'rm', 'commit', 'push', 'fetch', 'cherry-pick', 'rev-parse', 'for-each-ref', 'rev-list', 'merge', 'merge-base', 'config', 'remote', 'check-ref-format', 'apply', 'ls-remote', 'update-ref']);
+export function runGit(repo: string, args: string[], input?: string, timeoutMs = 120000): Promise<string> {
   if (!allowed.has(args[0]) || args.some(arg => typeof arg !== 'string' || arg.includes('\0'))) throw new Error('Comando Git não permitido.');
   if (args[0] === 'rm' && !args.includes('--cached')) throw new Error('A remoção de arquivos do disco não é permitida.');
-  return runProcess('git', ['-c', 'core.quotepath=false', ...args], repo, undefined, 120000, input);
+  // update-ref só para apagar a cópia local de um ramo remoto que já não existe no servidor.
+  if (args[0] === 'update-ref' && (args.length !== 3 || args[1] !== '-d' || !args[2].startsWith('refs/remotes/'))) throw new Error('Comando Git não permitido.');
+  return runProcess('git', ['-c', 'core.quotepath=false', ...args], repo, undefined, timeoutMs, input);
 }

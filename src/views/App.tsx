@@ -502,8 +502,10 @@ function Changes({ c, vm }: Props) {
 function Cherry({ c, vm }: Props) {
   const execution = c.execution;
   const reviewDialog = useRef<HTMLDialogElement>(null);
-  // "Revisar sequência" abre a revisão numa janela por cima da tela; Cancelar só fecha.
-  useEffect(() => { const dialog = reviewDialog.current; if (!dialog) return; if (vm.review && !dialog.open) dialog.showModal(); if (!vm.review && dialog.open) dialog.close(); }, [vm.review]);
+  // "Revisar sequência" abre a revisão numa janela por cima da tela; Cancelar só fecha. Ao aprovar, a janela some enquanto a sequência roda
+  // e só volta se ela não conseguir começar (review continua marcado e o erro aparece dentro da janela).
+  const showReview = vm.review && !vm.busy;
+  useEffect(() => { const dialog = reviewDialog.current; if (!dialog) return; if (showReview && !dialog.open) dialog.showModal(); if (!showReview && dialog.open) dialog.close(); }, [showReview]);
   const executionRef = useRef<HTMLElement>(null);
   // Ao aplicar os commits, a atividade da sessão abre no rodapé; o foco vai para o andamento da sequência.
   useEffect(() => {
@@ -524,7 +526,8 @@ function Cherry({ c, vm }: Props) {
       <div className="route">{vm.targets.filter(Boolean).map((t, i) => <span key={i}>{i > 0 && '→ '}<code>{t}</code></span>)}</div>
       <div className="review-commits">{vm.sourceCommits.filter(c => vm.selectedCommits.includes(c.hash)).map(c => <p key={c.hash}><code>{c.hash.slice(0, 8)}</code> {c.subject}</p>)}</div>
       <p className="hint">Os ramos são atualizados do remoto antes de começar. Destinos com commits locais pendentes precisam ser enviados primeiro.</p>
-      <div className="card-actions"><button autoFocus onClick={() => c.set({ review: false })}>Cancelar</button><button className="primary" onClick={() => { c.set({ review: false }); void c.execute(); }}>Aprovar sequência</button></div>
+      {vm.error && <p className="inline-warning" role="alert">{vm.error}</p>}
+      <div className="card-actions"><button autoFocus onClick={() => c.set({ review: false, error: '' })}>Cancelar</button><button className="primary" onClick={() => void c.execute()}>Aprovar sequência</button></div>
     </dialog>
     {execution && <section ref={executionRef} className="card execution" tabIndex={-1}><div className="card-heading"><h2>{outcome.title}</h2><div className="execution-heading-meta"><span className={`pill outcome-${outcome.tone}`}>{outcome.label}</span><small>{new Date(execution.startedAt).toLocaleString('pt-BR')}</small></div></div><p className="hint padded">Origem: {execution.source} · {execution.commits.map(h => h.slice(0, 8)).join(', ')}</p>{execution.targets.map((t, i) => <div className="execution-target" key={i}><div><span className={`phase-dot ${t.phase}`}/><strong>{t.branch}</strong><span className={`pill phase-${t.phase}`}>{({ pending: 'Não iniciado', switching: 'Trocando ramo', pman: 'Executando pman', applying: 'Aplicando commits', pushing: 'Enviando', done: 'Push concluído', failed: 'Falhou', interrupted: 'Interrompido' })[t.phase]}</span></div>{t.error && <pre className="execution-error">{t.error}</pre>}</div>)}{!execution.finished && <div className="recovery"><button onClick={c.cancelCherryPick}>Cancelar sequência</button><p className="hint">Encerra esta sequência e libera uma nova tentativa. Commits e arquivos são preservados. Conflitos ou operações ainda abertas no Git precisam ser resolvidos separadamente.</p><button onClick={() => c.resume('retry')}>{execution.targets.find(t => t.phase !== 'done')?.failedAt === 'pushing' ? 'Tentar somente o push e continuar' : 'Tentar destino novamente'}</button><label className="manual-check"><input type="checkbox" checked={vm.manualConfirmed} onChange={e => c.set({ manualConfirmed: e.target.checked })}/>Concluí o cherry-pick manualmente no destino pendente e revisei todos os commits locais que serão enviados.</label><button disabled={!vm.manualConfirmed} onClick={() => c.resume('manual')}>Enviar resultado manual e continuar</button><p className="hint">Para a conclusão manual, deixe o destino pendente selecionado no Git e sem conflitos ou arquivos alterados. Destinos já enviados serão preservados.</p></div>}</section>}
   </>;

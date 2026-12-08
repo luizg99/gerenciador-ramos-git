@@ -44,6 +44,7 @@ export interface Api {
   jiraRequest(path: string, method?: JiraMethod, body?: unknown): Promise<unknown>;
   onJiraState(callback: (state: JiraBrowserState) => void): () => void;
   resumosChaveStatus(): Promise<'none' | 'ok'>;
+  resumosEmAndamento(): Promise<boolean>;
   resumosSalvarChave(key: string): Promise<void>;
   resumosLimparChave(): Promise<void>;
   resumosEscolherArquivo(): Promise<{ chaves: string[] }>;
@@ -89,7 +90,6 @@ export interface Api {
   createBranch(id: string, name: string, base: string, mode: SwitchMode, publish: boolean, install: boolean): Promise<SwitchResult & { published: boolean }>;
   createBranches(id: string, items: { name: string; base: string }[], switchTo: number | null, mode: SwitchMode, publish: boolean, install: boolean): Promise<BatchResult>;
   pullRequestInfo(id: string): Promise<PullRequestInfo>;
-  recentPushBranches(id: string): Promise<string[]>;
   reviewHistory(): Promise<ReviewMessage[]>;
   createPullRequests(id: string, pairs: { source: string; target: string }[], issue: string, descriptions: (string | null)[]): Promise<{ prs: { source: string; target: string; url: string; created: boolean }[]; error?: string; message?: ReviewMessage }>;
   updateReviewIssue(messageId: string, issue: string): Promise<ReviewMessage>;

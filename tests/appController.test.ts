@@ -40,10 +40,9 @@ describe('AppController', () => {
     expect(c.getSnapshot().snapshot.settings.ui?.prDestinations).toEqual([]);
   });
   it('não preenche as origens do pull request; os destinos lembrados continuam', async () => {
-    const recentPushBranches = vi.fn(async () => ['old', 'new']);
     const api = {
       pullRequestInfo: async () => ({ remote: 'origin', remoteUrl: 'https://dev.azure.com/org/project/_git/repo', webUrl: 'https://dev.azure.com/org/project/_git/repo', defaultTarget: 'main' }),
-      reviewHistory: async () => [], recentPushBranches
+      reviewHistory: async () => []
     } as unknown as Api;
     const c = new AppController(api);
     c.set({ snapshot: { settings: { roots: [], activeRepository: a.id, ui: { rememberPrDestinations: true, prDestinations: ['main'] } }, repositories: [a], executions: [] }, status: status('current'), rememberPrDestinations: true });
@@ -53,7 +52,6 @@ describe('AppController', () => {
     expect(c.getSnapshot().prRows.map(row => row.source)).toEqual(['', '', '', '']);
     expect(c.getSnapshot().prSource).toBe('');
     expect(c.getSnapshot().prRows[0].target).toBe('main');
-    expect(recentPushBranches).not.toHaveBeenCalled();
   });
   it('deixa trocar de projeto enquanto o anterior ainda carrega e descarta o resultado antigo', async () => {
     const { api, finish } = fakeApi(); const c = new AppController(api);

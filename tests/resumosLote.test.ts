@@ -76,6 +76,15 @@ describe('processarLote', () => {
     await processarLote(['DDVENDAS-1'], { ...base, versaoPrompt: 'v2' });
     expect(chamadas).toBe(3);
   });
+  it('aproveita o resumo salvo antes da escolha de modelo (versão sem modelo) quando informada como legada', async () => {
+    let chamadas = 0;
+    const base = await deps({ resumir: async e => { chamadas++; return llm(e); } });
+    await processarLote(['DDVENDAS-1'], base);
+    await processarLote(['DDVENDAS-1'], { ...base, versaoPrompt: 'v1@claude-sonnet-5-5', versaoLegada: 'v1' });
+    expect(chamadas).toBe(1);
+    await processarLote(['DDVENDAS-1'], { ...base, versaoPrompt: 'v1@claude-opus-5-5' });
+    expect(chamadas).toBe(2);
+  });
   it('edição manual sobrevive a um novo lote sem Reprocessar', async () => {
     const d = await deps();
     const primeiro = await processarLote(['DDVENDAS-1'], d);

@@ -40,13 +40,13 @@ describe('SequenciaSecreta (Ctrl+Shift+I e depois A)', () => {
   });
 });
 
-function controllerComApi(chave: 'none' | 'ok', settingsInicial: Partial<Settings> = {}) {
+function controllerComApi(chave: 'none' | 'ok', settingsInicial: Partial<Settings> = {}, emAndamento = false) {
   const settings: Settings = { roots: [], ...settingsInicial };
   let status: 'none' | 'ok' = chave;
   const snapshot = (): Snapshot => ({ settings: { ...settings }, repositories: [], executions: [] });
   const updateSettings = vi.fn(async (patch: SettingsPatch) => { Object.assign(settings, patch); return snapshot(); });
   const api = {
-    updateSettings, resumosChaveStatus: async () => status,
+    updateSettings, resumosChaveStatus: async () => status, resumosEmAndamento: async () => emAndamento,
     resumosSalvarChave: async () => { status = 'ok'; }, resumosLimparChave: async () => { status = 'none'; }
   } as unknown as Api;
   const c = new AppController(api);
@@ -75,6 +75,15 @@ describe('acesso restrito no AppController', () => {
     expect(c.mostrarResumos).toBe(false);
     await c.atualizarChaveAnthropic();
     expect(c.mostrarResumos).toBe(true);
+  });
+  it('não oculta a tela enquanto um lote está sendo processado', async () => {
+    const { c, updateSettings } = controllerComApi('ok', { resumosLiberado: true }, true);
+    await c.atualizarChaveAnthropic();
+    c.set({ tab: 'resumos' });
+    await c.receberAtalho('liberar');
+    expect(updateSettings).not.toHaveBeenCalled();
+    expect(c.mostrarResumos).toBe(true);
+    expect(c.getSnapshot().tab).toBe('resumos');
   });
   it('digitar o atalho da tela de novo oculta o menu e uma terceira vez mostra de novo', async () => {
     const { c, updateSettings } = controllerComApi('ok');

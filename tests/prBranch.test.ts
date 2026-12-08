@@ -55,5 +55,18 @@ describe('verificação dos ramos do pull request', () => {
     const [item] = await new GitService().prBranchInfo(repo, 'origin', [{ source, target: 'dev' }]);
     expect(item.description).toBe('- Primeira alteração\n- Segunda alteração\n- Terceira alteração');
   });
+  it('git: ramo apagado no servidor deixa de aparecer como publicado', async () => {
+    const { repo } = await fixture();
+    await git(repo, 'push', 'origin', '--delete', 'release'); await git(repo, 'update-ref', 'refs/remotes/origin/release', 'refs/remotes/origin/dev');
+    await git(repo, 'branch', '-D', 'release');
+    const [item] = await new GitService().prBranchInfo(repo, 'origin', [{ source: 'release', target: 'dev' }]);
+    expect(item.sourceState).toBe('none');
+  });
+  it('git: sem acesso ao remoto, conta pelo que há localmente e não monta descrição desatualizada', async () => {
+    const { root, repo, source } = await fixture();
+    await git(repo, 'remote', 'set-url', 'origin', path.join(root, 'nao-existe.git'));
+    const [item] = await new GitService().prBranchInfo(repo, 'origin', [{ source, target: 'dev' }]);
+    expect(item).toMatchObject({ sourceState: 'remote', ahead: 2 });
+    expect(item.description).toBeUndefined();
+  });
 });
-

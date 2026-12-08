@@ -28,7 +28,7 @@ import { SequenciaSecreta } from '../src/models/resumos/acesso';
 import { nomeSprint } from '../src/models/resumos/exportacao';
 import { custoEstimado, somarUso, usoVazio, versaoDeCache } from '../src/models/resumos/modelos';
 import { mesclarEdicao } from '../src/models/resumos/tela';
-import type { ResultadoLote } from '../src/models/resumos/tipos';
+import { MODELO_PADRAO, type ResultadoLote } from '../src/models/resumos/tipos';
 import { openTortoise } from './services/tortoiseGit';
 import { watchForUpdates } from './services/autoUpdate';
 let gemini: GeminiBrowser;
@@ -94,6 +94,7 @@ function registerIpc() {
   const chaveIssue = z.string().regex(/^[A-Za-z][A-Za-z0-9_]*-\d+$/);
   let ultimoLote: ResultadoLote = { resumos: [], erros: [], ignoradas: [] };
   let resumosEmAndamento = false;
+  handle('resumos:emAndamento', z.tuple([]), async () => resumosEmAndamento);
   let resumosCache: ResumosCache | undefined;
   const cacheDeResumos = () => resumosCache ??= new ResumosCache(path.join(app.getPath('userData'), 'resumos-cache.json'));
   const arquivoDoPrompt = () => path.join(app.getPath('userData'), 'prompt-resumo.json');
@@ -116,7 +117,7 @@ function registerIpc() {
       let uso = usoVazio();
       const lote = await processarLote(opcoes.chaves, {
         get: caminho => jira.request(caminho, 'GET'), resumir: entrada => resumirIssue(entrada, { apiKey, modelo: opcoes.modelo, prompt, onUso: u => { uso = somarUso(uso, u); } }),
-        cache: cacheDeResumos(), modelo: opcoes.modelo, ignorarRegressivo: opcoes.ignorarRegressivo, reprocessar: opcoes.reprocessar, versaoPrompt: versaoDeCache(prompt.versao, opcoes.modelo),
+        cache: cacheDeResumos(), modelo: opcoes.modelo, ignorarRegressivo: opcoes.ignorarRegressivo, reprocessar: opcoes.reprocessar, versaoPrompt: versaoDeCache(prompt.versao, opcoes.modelo), versaoLegada: opcoes.modelo === MODELO_PADRAO ? prompt.versao : undefined,
         onProgresso: progresso => { if (window && !window.isDestroyed()) window.webContents.send('resumos:progresso', progresso); }
       });
       ultimoLote = { ...lote, uso: { ...uso, modelo: opcoes.modelo, custoUsd: custoEstimado(opcoes.modelo, uso) } };
@@ -178,11 +179,6 @@ function registerIpc() {
   handle('git:createBranch', z.tuple([id, ref, ref, z.enum(['block', 'carry', 'stash']), z.boolean(), z.boolean()]), (id, name, base, mode, publish, install) => controller.mutate(id, repo => controller.git.createBranch(repo, name, base, mode, publish, install)));
   handle('git:createBranches', z.tuple([id, z.array(z.object({ name: ref, base: ref })).min(1).max(4), z.number().int().min(0).max(3).nullable(), z.enum(['block', 'carry', 'stash']), z.boolean(), z.boolean()]), (id, items, switchTo, mode, publish, install) => controller.mutate(id, repo => controller.git.createBranches(repo, items, switchTo, mode, publish, install)));
   handle('git:pullRequestInfo', z.tuple([id]), id => controller.git.pullRequestInfo(controller.repository(id)));
-  handle('git:recentPushBranches', z.tuple([id]), async id => {
-    const repo = controller.repository(id);
-    const [info, branches] = await Promise.all([controller.git.pullRequestInfo(repo), controller.git.branches(repo)]);
-    return new AzurePullRequests().recentPushBranches(repo, info, branches.filter(branch => branch.remote).map(branch => branch.name));
-  });
   handle('reviews:history', z.tuple([]), () => controller.reviews.history());
   handle('reviews:updateIssue', z.tuple([z.string().uuid(), z.string().max(4096)]), (messageId, issue) => controller.exclusive(() => controller.reviews.updateIssue(messageId, issue)));
   handle('reviews:openLink', z.tuple([z.string().max(8192).url().refine(value => { try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password; } catch { return false; } })]), url => shell.openExternal(url));
@@ -197,11 +193,12 @@ function registerIpc() {
     catch { result.error = [result.error, 'Os PRs foram obtidos, mas não foi possível salvar o histórico. Os links continuam disponíveis nesta tela.'].filter(Boolean).join('\n'); }
     return { ...result, message };
   }));
-  handle('git:prBranchInfo', z.tuple([id, prPairsSchema]), (id, pairs) => controller.exclusive(async () => {
+  // Consulta de leitura que roda a cada mudança na tela de PR: não bloqueia as outras ações. Com uma operação em andamento, não busca no remoto.
+  handle('git:prBranchInfo', z.tuple([id, prPairsSchema]), async (id, pairs) => {
     const repo = controller.repository(id);
     const info = await controller.git.pullRequestInfo(repo);
-    return controller.git.prBranchInfo(repo, info.remote ?? 'origin', pairs);
-  }));
+    return controller.git.prBranchInfo(repo, info.remote ?? 'origin', pairs, !controller.busy);
+  });
   handle('git:findPullRequests', z.tuple([id, prPairsSchema]), (id, pairs) => controller.exclusive(async () => {
     const repo = controller.repository(id);
     return new AzurePullRequests().find(repo, await controller.git.pullRequestInfo(repo), pairs);
