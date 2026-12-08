@@ -41,12 +41,12 @@ it('compila o aplicativo e executa seleção → cherry-pick → push na interfa
     await page.getByRole('button', { name: /Segunda alteração/ }).click();
     await expectUI(page.locator('.diff')).toContainText('+origem');
     await page.getByRole('button', { name: 'Cherry-pick', exact: true }).click();
-    await expectUI(page.getByLabel('Destino 2 · opcional')).toBeDisabled();
+    await expectUI(page.getByLabel('Destino 2 (opcional)')).toBeDisabled();
     await page.getByLabel('Ramo de origem', { exact: true }).fill(f.source);
     await page.getByRole('button', { name: 'Carregar commits', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Selecionar Primeira alteração' }).check();
-    await page.getByLabel('Destino 1 · obrigatório').fill('main');
-    await page.getByLabel('Destino 2 · opcional').fill('dev');
+    await page.getByLabel('Destino 1', { exact: true }).fill('main');
+    await page.getByLabel('Destino 2 (opcional)').fill('dev');
     await page.getByRole('button', { name: 'Revisar sequência' }).click();
     await expectUI(page.getByRole('heading', { name: 'Pronto para aplicar e enviar' })).toBeVisible();
     await page.screenshot({ path: '.local/screenshots/cherry-review.png', fullPage: true });
@@ -69,8 +69,8 @@ it('compila o aplicativo e executa seleção → cherry-pick → push na interfa
     await expectUI(page.getByRole('heading', { name: 'Última sequência cancelada' })).toBeVisible();
     await expectUI(page.getByRole('button', { name: 'Revisar sequência' })).toBeEnabled();
     expect(JSON.parse(await readFile(path.join(data, 'executions.json'), 'utf8'))[0].cancelledAt).toBeTruthy();
-    await page.getByLabel('Destino 2 · opcional').fill('');
-    await page.getByLabel('Destino 1 · obrigatório').fill('release');
+    await page.getByLabel('Destino 2 (opcional)').fill('');
+    await page.getByLabel('Destino 1', { exact: true }).fill('release');
     await page.getByRole('button', { name: 'Revisar sequência' }).click();
     await page.getByRole('button', { name: 'Aplicar commits e fazer push' }).click();
     await expectUI(page.getByRole('heading', { name: 'Última sequência concluída' })).toBeVisible({ timeout: 30000 });
