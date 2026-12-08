@@ -622,6 +622,10 @@ a:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-off
 .report-chips .pill button{border:0;background:none;padding:0 0 0 6px;color:var(--muted)}
 .report-add{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .report-add input{flex:1 1 240px}
+.report-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.report-period{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin:14px 0 8px}
+.report-period>.primary{margin-left:auto}
+.report-period .field{min-width:200px}
 .report-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
 .report-kpis div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;display:grid;gap:2px}
 .report-kpis b{font-size:22px}.report-kpis span{color:var(--muted);font-size:12px}
