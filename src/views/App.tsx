@@ -457,7 +457,7 @@ function Settings({ c, vm }: Props) {
     </section>
     <section className="card switch-card">
       <h2 className="settings-group">Recursos</h2>
-      <label className="setting-row"><input type="checkbox" checked={c.usePman} onChange={e => c.setUsePman(e.target.checked)}/><div><strong>Usa pman</strong><p>Ao trocar ou criar ramo em <em>Criar / Alterar ramo</em>, exclui <code>source/lib</code> permanentemente e executa <code>pman install -f</code> em <code>source</code>. O botão manual segue a mesma ordem. Desligado, o pman nunca é executado.</p></div></label>
+      <label className="setting-row"><input type="checkbox" checked={c.usePman} onChange={e => c.setUsePman(e.target.checked)}/><div><strong>Usa pman</strong><p>Ao trocar de ramo, apaga <code>source/lib</code> e roda <code>pman install -f</code> em <code>source</code>.</p></div></label>
       <label className="setting-row"><input type="checkbox" checked={c.useAzure} onChange={e => c.setUseAzure(e.target.checked)}/><div><strong>Usa Azure</strong><p>Mostra o menu Criar pull request.</p></div></label>
       <label className="setting-row"><input type="checkbox" checked={c.useJira} onChange={e => c.setUseJira(e.target.checked)}/><div><strong>Usa Jira</strong><p>Mostra os menus Jira e Relatório jira.</p></div></label>
       {c.useJira && <JiraTokenSetting/>}
