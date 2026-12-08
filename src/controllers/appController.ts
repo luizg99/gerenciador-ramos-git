@@ -25,8 +25,6 @@ export class AppController {
   private hydrated = false;
   private listeners = new Set<() => void>();
   private loadToken = 0;
-  private prLoadToken = 0;
-  private prSourcesVersion = 0;
   private state: ViewModel = {
     snapshot: { settings: { roots: [] }, repositories: [], executions: [] }, tab: 'switch', busy: false, busyMessage: '', error: '', notice: '', pushWarning: '', branches: [], chaveAnthropicConfigurada: false,
     switchTarget: '', switchMode: 'block', historyRef: 'HEAD', history: [], tortoiseLocked: false, tortoiseOpened: false, source: '', sourceCommits: [], selectedCommits: [], targets: ['', '', ''], review: false,
@@ -195,7 +193,6 @@ export class AppController {
   scan = () => this.action(async () => { this.set({ snapshot: await this.api.scan() }); }, true, 'Procurando repositórios…');
   selectRepository = (id: string) => this.action(async () => {
     await this.api.selectRepository(id);
-    this.prSourcesVersion++;
     this.set({ jiraIssue: '', prUrl: '', generatedReview: undefined });
     this.set({ status: undefined, branches: [], switchTarget: '', history: [], historyRef: 'HEAD', source: '', sourceCommits: [], selectedCommits: [], targets: ['', '', ''], review: false, createBase: '', prInfo: undefined, prConflicts: [], prSource: '', prTarget: '', branchRows: emptyBranchRows(this.savedBranchBases()), switchRow: this.state.dynamicBranches ? 0 : null, prRows: emptyPrRows(this.savedPrDestinations(id)), progress: [], manualConfirmed: false, tab: 'switch' });
     void this.loadInBackground();
@@ -264,7 +261,7 @@ export class AppController {
     this.set({ rememberPrDestinations: enabled, ...(enabled ? {} : { prTarget: '', prRows: this.state.prRows.map(row => ({ ...row, target: '', url: undefined })) }) });
     if (!enabled) this.storePrDestinations([]);
   };
-  clearPrSources = () => { this.prSourcesVersion++; this.set({ prSource: '', prRows: this.state.prRows.map(row => ({ ...row, source: '', url: undefined })) }); };
+  clearPrSources = () => { this.set({ prSource: '', prRows: this.state.prRows.map(row => ({ ...row, source: '', url: undefined })) }); };
   clearPrTargets = () => {
     this.set({ prTarget: '', prRows: this.state.prRows.map(row => ({ ...row, target: '', url: undefined })) });
     this.storePrDestinations([]);
@@ -273,23 +270,16 @@ export class AppController {
   private async loadPullRequest() {
     if (!this.repository) return;
     try {
-      const id = this.id; const token = ++this.prLoadToken;
-      const recentPromise = this.api.recentPushBranches(id).catch(() => []);
+      const id = this.id;
       const [prInfo, reviewMessages] = await Promise.all([this.api.pullRequestInfo(id), this.api.reviewHistory()]);
       if (this.repository?.id !== id) return;
-      const current = this.state.status?.branch;
-      const source = current && !current.startsWith('(') ? current : '';
       // Destino vindo de outro projeto (formato antigo) só vale se o ramo existir neste repositório.
       const known = new Set(this.state.branches.flatMap(branch => [branch.name, branch.ref]));
       const remembered = this.savedPrDestinations(id).map(name => known.size && !known.has(name) && !known.has(`${this.state.prInfo?.remote ?? ''}/${name}`) ? '' : name);
       const [first, ...rest] = this.state.prRows;
-      const sourcesVersion = this.prSourcesVersion;
-      const initialRows = [first, ...rest].map((row, index) => ({ ...row, source: row.source || (index === 0 ? source : ''), target: row.target || remembered[index] || '' }));
-      this.set({ prInfo, reviewMessages, prSource: this.state.prSource || source, prTarget: this.state.prTarget || remembered[0] || '', prRows: initialRows });
-      const recent = await recentPromise;
-      if (this.repository?.id === id && token === this.prLoadToken && sourcesVersion === this.prSourcesVersion && recent.length) {
-        this.set({ prRows: this.state.prRows.map((row, index) => ({ ...row, source: row.source === initialRows[index]?.source ? recent[index] || row.source : row.source })) });
-      }
+      // Origens começam vazias (o usuário escolhe); só os destinos lembrados são preenchidos.
+      const initialRows = [first, ...rest].map((row, index) => ({ ...row, target: row.target || remembered[index] || '' }));
+      this.set({ prInfo, reviewMessages, prTarget: this.state.prTarget || remembered[0] || '', prRows: initialRows });
     } catch (error) { this.set({ error: (error as Error).message }); }
   }
   // Criação dinâmica: até 4 ramos, cada um com sua base; no máximo um vira o ramo atual.
@@ -320,7 +310,7 @@ export class AppController {
     this.set({ notice: parts.join(' '), branchRows: emptyBranchRows(bases), switchRow: this.state.dynamicBranches ? 0 : null, ...(result.failures.length ? { error: `Falha ao enviar para o remoto:\n${result.failures.join('\n')}` } : {}) });
   }, true, 'Criando ramos…');
   // PR dinâmico: até 4 pares origem → destino, abertos de uma vez.
-  setPrRow = (index: number, patch: Partial<PrRow>) => { if ('source' in patch) this.prSourcesVersion++; this.set({ prRows: this.state.prRows.map((row, i) => i === index ? { ...row, ...patch, url: undefined } : row) }); };
+  setPrRow = (index: number, patch: Partial<PrRow>) => { this.set({ prRows: this.state.prRows.map((row, i) => i === index ? { ...row, ...patch, url: undefined } : row) }); };
   setSinglePr = (patch: Partial<Pick<ViewModel, 'prSource' | 'prTarget'>>) => this.set({ ...patch, prUrl: '' });
   get reviewInput() {
     return { issue: this.state.jiraIssue, prs: this.state.dynamicPr ? this.state.prRows.filter(row => row.target.trim() && row.url).map(row => ({ target: row.target, url: row.url! })) : [{ target: this.state.prTarget, url: this.state.prUrl }] };
@@ -370,8 +360,8 @@ export class AppController {
     });
     return updated;
   };
-  addPrRow = () => { if (this.state.prRows.length < 4) { this.prSourcesVersion++; this.set({ prRows: [...this.state.prRows, { source: '', target: '' }] }); } };
-  removePrRow = (index: number) => { this.prSourcesVersion++; const rows = this.state.prRows.filter((_, i) => i !== index); this.set({ prRows: rows.length ? rows : [{ source: '', target: '' }] }); };
+  addPrRow = () => { if (this.state.prRows.length < 4) { this.set({ prRows: [...this.state.prRows, { source: '', target: '' }] }); } };
+  removePrRow = (index: number) => { const rows = this.state.prRows.filter((_, i) => i !== index); this.set({ prRows: rows.length ? rows : [{ source: '', target: '' }] }); };
   // Consulta se os PRs têm conflito. O Azure calcula o merge em segundo plano, então repete algumas vezes enquanto estiver "verificando".
   private conflictRun = 0;
   checkConflicts = async (attempts = 1) => {
@@ -413,7 +403,6 @@ export class AppController {
     if (!result.error) {
       const destinations = this.state.rememberPrDestinations ? pairs.map(row => row.target.trim()) : [];
       if (this.state.rememberPrDestinations) this.storePrDestinations(destinations);
-      this.prSourcesVersion++;
       this.set({ jiraIssue: '', prSource: '', prTarget: destinations[0] ?? '', prUrl: '', prRows: emptyPrRows(destinations) });
     }
     this.set({ error: result.error ?? '', notice: `${result.prs.filter(pr => pr.created).length} PR(s) criado(s), ${result.prs.filter(pr => !pr.created).length} já existente(s).${result.error ? ' Os resultados concluídos foram preservados; tente novamente para continuar.' : ' Descrições enviadas conforme o texto mostrado na tela. Mensagem para revisão pronta para copiar.'}` });

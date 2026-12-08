@@ -39,23 +39,21 @@ describe('AppController', () => {
     expect(c.getSnapshot().prRows.every(row => !row.target)).toBe(true);
     expect(c.getSnapshot().snapshot.settings.ui?.prDestinations).toEqual([]);
   });
-  it('preenche as origens com pushes recentes sem sobrescrever uma limpeza feita pelo usuário', async () => {
-    let finishRecent!: (branches: string[]) => void;
-    const recent = new Promise<string[]>(resolve => { finishRecent = resolve; });
+  it('não preenche as origens do pull request; os destinos lembrados continuam', async () => {
+    const recentPushBranches = vi.fn(async () => ['old', 'new']);
     const api = {
       pullRequestInfo: async () => ({ remote: 'origin', remoteUrl: 'https://dev.azure.com/org/project/_git/repo', webUrl: 'https://dev.azure.com/org/project/_git/repo', defaultTarget: 'main' }),
-      reviewHistory: async () => [], recentPushBranches: () => recent
+      reviewHistory: async () => [], recentPushBranches
     } as unknown as Api;
     const c = new AppController(api);
-    c.set({ snapshot: { settings: { roots: [], activeRepository: a.id }, repositories: [a], executions: [] }, status: status('current') });
+    c.set({ snapshot: { settings: { roots: [], activeRepository: a.id, ui: { rememberPrDestinations: true, prDestinations: ['main'] } }, repositories: [a], executions: [] }, status: status('current'), rememberPrDestinations: true });
     c.selectTab('pr');
     await vi.waitFor(() => expect(c.getSnapshot().prInfo?.remote).toBe('origin'));
-    expect(c.getSnapshot().prRows[0].source).toBe('current');
-    c.clearPrSources();
-    finishRecent(['old', 'new']);
-    await vi.waitFor(() => expect(c.getSnapshot().prRows.every(row => !row.source)).toBe(true));
-    c.selectTab('switch'); c.selectTab('pr');
-    await vi.waitFor(() => expect(c.getSnapshot().prRows.map(row => row.source)).toEqual(['old', 'new', '', '']));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(c.getSnapshot().prRows.map(row => row.source)).toEqual(['', '', '', '']);
+    expect(c.getSnapshot().prSource).toBe('');
+    expect(c.getSnapshot().prRows[0].target).toBe('main');
+    expect(recentPushBranches).not.toHaveBeenCalled();
   });
   it('deixa trocar de projeto enquanto o anterior ainda carrega e descarta o resultado antigo', async () => {
     const { api, finish } = fakeApi(); const c = new AppController(api);

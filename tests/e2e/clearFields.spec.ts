@@ -52,7 +52,7 @@ test('campos de ramo: apagar tudo esvazia o campo em todas as telas', async () =
   // Pull request (remoto do Azure): origem e destino, nos dois modos.
   await git(f.repo, 'remote', 'set-url', 'origin', 'https://totvstfs.visualstudio.com/Linha-Winthor/_git/VA41-PCSIS4139');
   await page.getByRole('button', { name: 'Criar pull request', exact: true }).click();
-  await expect(page.getByLabel('Origem (1)')).toHaveValue(f.source);
+  await expect(page.getByLabel('Origem (1)')).toHaveValue(''); // origens começam vazias
   await clears(page, 'Origem (1)'); await clears(page, 'Destino (1)');
   await page.getByLabel('Origem (1)').fill('');
   await page.getByLabel(/PR dinâmico/).uncheck();
