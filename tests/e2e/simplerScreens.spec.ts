@@ -66,6 +66,7 @@ test('Relatório: pessoas e período em linhas separadas', async () => {
   await expect(page.locator('.report-add button')).toHaveCount(2);
   await expect(page.locator('.report-period').getByRole('button', { name: 'Gerar relatório' })).toBeVisible();
   await expect(page.getByText(/Conta as tarefas “Codificação \(Sub-tarefa\)”/)).toHaveCount(0);
+  await expect(page.getByText(/resolvidas no período, pelo responsável atual\./)).toBeVisible();
   const input = page.getByPlaceholder('Ex.: joao.silva, maria.souza');
   await input.fill('ana.teste'); await input.press('Enter');
   await expect(page.locator('.report-chips .pill', { hasText: 'ana.teste' })).toBeVisible();
@@ -97,6 +98,6 @@ test('Cherry-pick: títulos diretos e aviso de falha mantido', async () => {
 test('Configurações: descrição do pman em uma frase', async () => {
   const { page } = await launch(gitOnly);
   await page.getByRole('button', { name: /Configurações/ }).first().click();
-  await expect(page.getByText(/Ao trocar de ramo, apaga/)).toBeVisible();
+  await expect(page.getByText(/Ao trocar de ramo, apaga permanentemente/)).toBeVisible();
   await expect(page.getByText(/O botão manual segue a mesma ordem/)).toHaveCount(0);
 });

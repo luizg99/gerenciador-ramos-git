@@ -224,7 +224,7 @@ export const JiraReport = memo(function JiraReport({ initialSquad, initialIgnore
         {days === 0 && <><label className="report-date">De <input type="date" value={from} max={to} onChange={event => setFrom(event.target.value)}/></label><label className="report-date">Até <input type="date" value={to} min={from} onChange={event => setTo(event.target.value)}/></label></>}
         <button type="button" className="primary" disabled={busy || active.length === 0} onClick={() => void load()}>{busy ? 'Carregando…' : loaded ? '↻ Atualizar' : 'Gerar relatório'}</button>
       </div>
-      <p className="hint">Conta as sub-tarefas de Codificação, Apoio - Cliente e Execução de TI resolvidas no período.{days === -1 && ' Depois de gerar, escolha a sprint.'}</p>
+      <p className="hint">Conta as sub-tarefas de Codificação, Apoio - Cliente e Execução de TI resolvidas no período, pelo responsável atual.{days === -1 && ' Depois de gerar, escolha a sprint.'}</p>
     </section>
     {error && <p className="error" role="alert">{error}</p>}
     {truncated && <p className="hint">Mostrando as {REPORT_MAX_ISSUES} tarefas mais recentes; reduza o período para ver tudo.</p>}

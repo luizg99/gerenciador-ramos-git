@@ -122,7 +122,7 @@ export class GeminiBrowser {
           const request = this.request;
           void this.recoverHome().then(() => { if (request === this.request && !this.generating && !contents.isDestroyed() && isGeminiHome(contents.getURL())) loaded(); });
         } else this.update('error', 'Não foi possível abrir diretamente o Gem Dev. Tente Reabrir Gem. Como alternativa, abra pelo menu do Gemini.');
-      } else if (isGemStartUrl(url)) this.update('ready', 'Gem Dev aberto. Preencha o formulário e clique em Gerar Gem.');
+      } else if (isGemStartUrl(url)) this.update('ready', 'Gem Dev aberto. Preencha o formulário e clique em Enviar ao Gemini.');
       else this.update('ready', 'Conclua o login com a conta que tem acesso ao Gem Dev. Depois, clique em Reabrir Gem.');
     };
     contents.on('did-finish-load', loaded);
@@ -139,7 +139,7 @@ export class GeminiBrowser {
   setBounds(bounds: GeminiBounds | null) {
     if (!bounds) {
       this.view?.setVisible(false);
-      if (this.generating) { this.cancel(); this.update('ready', 'Preenchimento cancelado ao sair da aba. Clique em Gerar Gem para tentar novamente.'); }
+      if (this.generating) { this.cancel(); this.update('ready', 'Preenchimento cancelado ao sair da aba. Clique em Enviar ao Gemini para tentar novamente.'); }
       return;
     }
     const view = this.ensureView();
