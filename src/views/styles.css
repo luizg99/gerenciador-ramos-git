@@ -350,8 +350,10 @@ main{min-width:0;min-height:0;height:100vh;display:flex;flex-direction:column}
 .step-number{width:24px;height:24px;border-radius:50%;background:var(--panel-2);border:1px solid var(--line-strong);display:grid;place-items:center;font-size:11px;color:var(--muted);margin-top:20px;flex-shrink:0}
 .destinations>.hint{margin-top:18px}
 .wide{width:100%;margin-top:10px}
-.review{padding:20px;border-color:var(--review-border);background:var(--review-bg)}
-.review>p{font-size:13px;margin-top:12px}
+.review-dialog{width:min(640px,90vw)}
+.review-dialog>p{font-size:13px;margin-top:12px}
+.review-dialog .card-actions{margin-top:20px}
+.execution:focus:not(:focus-visible){outline:none}
 .route{display:flex;gap:12px;flex-wrap:wrap;color:var(--selected)}
 .review-commits{margin-top:16px;max-height:160px;overflow:auto}
 .review-commits p{font-size:12px;margin:4px 0}
@@ -809,7 +811,6 @@ nav b{background:var(--accent);color:#fff;font-weight:600}
 /* Cherry-pick e PR */
 .destinations{padding:0 28px 28px}
 .destinations .card-heading{padding-left:0;padding-right:0}
-.review{border:0;border-radius:20px}
 .review-message{padding:4px 28px}
 .review-composer .card-actions{padding:20px 28px}
 .review-history details{padding:16px 28px}

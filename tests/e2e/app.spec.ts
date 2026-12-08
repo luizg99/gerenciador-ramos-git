@@ -86,7 +86,7 @@ test('Electron: projetos, consulta Git real, histórico, validações e fronteir
   await page.getByLabel('Destino 2 (opcional)').fill('dev');
   await expect(page.getByLabel('Destino 3 (opcional)')).toBeEnabled();
   await page.getByRole('button', { name: 'Revisar sequência' }).click();
-  await expect(page.getByRole('heading', { name: 'Pronto para aplicar e enviar' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Revisar sequência' })).toBeVisible();
   const isolation = await page.evaluate(() => ({ node: typeof (window as any).require, api: Object.keys(window.gitManager) }));
   expect(isolation.node).toBe('undefined'); expect(isolation.api).not.toContain('runGitCommand');
   const error = await page.evaluate(async () => { try { await window.gitManager.status('not-a-valid-id'); return ''; } catch (e) { return (e as Error).message; } });

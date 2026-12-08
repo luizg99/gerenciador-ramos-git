@@ -101,3 +101,21 @@ test('Configurações: descrição do pman em uma frase', async () => {
   await expect(page.getByText(/Ao trocar de ramo, apaga permanentemente/)).toBeVisible();
   await expect(page.getByText(/O botão manual segue a mesma ordem/)).toHaveCount(0);
 });
+
+test('Cherry-pick: revisar abre uma janela; Cancelar fecha e Aprovar executa e foca a sequência em andamento', async () => {
+  const { page } = await launch(gitOnly);
+  await menu(page, 'Cherry-pick');
+  await page.getByLabel('Selecionar Segunda alteração').check();
+  await page.getByLabel('Destino 1', { exact: true }).fill('dev');
+  await page.getByRole('button', { name: 'Revisar sequência' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Revisar sequência' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Segunda alteração');
+  await expect(page.getByText('Pronto para aplicar e enviar')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: 'Revisar sequência' }).click();
+  await dialog.getByRole('button', { name: 'Aprovar sequência' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('section.execution')).toBeFocused({ timeout: 15000 });
+});

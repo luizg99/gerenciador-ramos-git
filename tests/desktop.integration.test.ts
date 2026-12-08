@@ -48,9 +48,9 @@ it('compila o aplicativo e executa seleção → cherry-pick → push na interfa
     await page.getByLabel('Destino 1', { exact: true }).fill('main');
     await page.getByLabel('Destino 2 (opcional)').fill('dev');
     await page.getByRole('button', { name: 'Revisar sequência' }).click();
-    await expectUI(page.getByRole('heading', { name: 'Pronto para aplicar e enviar' })).toBeVisible();
+    await expectUI(page.getByRole('dialog', { name: 'Revisar sequência' })).toBeVisible();
     await page.screenshot({ path: '.local/screenshots/cherry-review.png', fullPage: true });
-    await page.getByRole('button', { name: 'Aplicar commits e fazer push' }).click();
+    await page.getByRole('button', { name: 'Aprovar sequência' }).click();
     await expectUI(page.getByRole('heading', { name: 'Última sequência concluída' })).toBeVisible({ timeout: 30000 });
     await expectUI(page.getByText('Push concluído', { exact: true })).toHaveCount(2);
     expect(await git(f.remote, 'show', 'main:first.txt')).toBe('primeiro');
@@ -62,7 +62,7 @@ it('compila o aplicativo e executa seleção → cherry-pick → push na interfa
     await page.screenshot({ path: '.local/screenshots/cherry-completed.png', fullPage: true });
     // Reapplying the same commit produces the empty cherry-pick reported by users.
     await page.getByRole('button', { name: 'Revisar sequência' }).click();
-    await page.getByRole('button', { name: 'Aplicar commits e fazer push' }).click();
+    await page.getByRole('button', { name: 'Aprovar sequência' }).click();
     await expectUI(page.getByRole('heading', { name: 'Sequência interrompida' })).toBeVisible({ timeout: 30000 });
     await expectUI(page.getByRole('button', { name: 'Revisar sequência' })).toBeDisabled();
     await page.getByRole('button', { name: 'Cancelar sequência', exact: true }).click();
@@ -72,7 +72,7 @@ it('compila o aplicativo e executa seleção → cherry-pick → push na interfa
     await page.getByLabel('Destino 2 (opcional)').fill('');
     await page.getByLabel('Destino 1', { exact: true }).fill('release');
     await page.getByRole('button', { name: 'Revisar sequência' }).click();
-    await page.getByRole('button', { name: 'Aplicar commits e fazer push' }).click();
+    await page.getByRole('button', { name: 'Aprovar sequência' }).click();
     await expectUI(page.getByRole('heading', { name: 'Última sequência concluída' })).toBeVisible({ timeout: 30000 });
     expect(await git(f.remote, 'show', 'release:first.txt')).toBe('primeiro');
     // The test uses an isolated credential helper and a mocked REST response; no real Azure account is accessed.
