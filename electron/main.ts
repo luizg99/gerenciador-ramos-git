@@ -12,7 +12,9 @@ import { redact } from './services/processRunner';
 import type { Snapshot } from '../src/models/domain';
 import { installTextContextMenu } from './textContextMenu';
 import { GeminiBrowser } from './services/geminiBrowser';
-import { GEM_URL } from '../src/models/gemini';
+import { GEM_URL, chromeUserAgent } from '../src/models/gemini';
+import { keepLoginsAcrossRestarts } from './services/persistentSession';
+import { keepGoogleSessionFresh } from './services/googleSession';
 import { impedimentPagePath, isAllowedJiraPath, isAllowedJiraXmlPath } from '../src/models/jira';
 import { JiraBrowser } from './services/jiraBrowser';
 import { clearJiraToken, getJiraToken, isJiraTokenRefused, jiraTokenPage, jiraTokenRequest, saveJiraToken } from './services/jiraToken';
@@ -285,8 +287,14 @@ else {
     controller = new ApplicationController(git, new Storage(app.getPath('userData')), report, changed);
     // A janela abre já; as chamadas IPC aguardam só a leitura das configurações e da lista salva.
     ready = controller.initialize().then(() => applyTheme()); registerIpc(); await createWindow(); watchForUpdates(() => window, () => controller.busy); await ready;
-    // Com "Usa Jira" ligado, a sessão do Jira carrega em segundo plano logo após a abertura (nos testes automatizados não, para não depender da rede).
-    if (controller.settings.useJira && !(process.env.RAMOS_TEST_DATA && !app.isPackaged)) setTimeout(() => { if (window && !window.isDestroyed()) jira.warmUp(); }, 1500);
+    // Com "Usa Gemini", mantém o login do Google vivo enquanto o app está aberto, mesmo sem entrar na aba Gemini
+    // (nos testes automatizados não, para não depender da rede). Mesmo user agent do Chrome que a aba usa.
+    if (controller.settings.useGemini && !(process.env.RAMOS_TEST_DATA && !app.isPackaged)) {
+      const gemini = session.fromPartition('persist:team-gemini');
+      gemini.setUserAgent(chromeUserAgent(gemini.getUserAgent()));
+      keepLoginsAcrossRestarts(gemini);
+      keepGoogleSessionFresh(gemini);
+    }
   }).catch(error => { dialog.showErrorBox('Falha ao iniciar', (error as Error).message); app.quit(); });
   // Ao fechar a última janela, grava os cookies de login (Gemini e Jira) em disco, para não pedir login de novo na próxima abertura.
   app.on('window-all-closed', () => {
