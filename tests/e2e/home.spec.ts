@@ -1,7 +1,7 @@
 import { test, expect, _electron as electron, type ElectronApplication } from '@playwright/test';
 import path from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { tempDirectory } from '../helpers';
+import { tempDirectory, fakeJiraToken } from '../helpers';
 
 let app: ElectronApplication | undefined;
 test.afterEach(async () => { await app?.close(); app = undefined; });
@@ -13,6 +13,7 @@ test('Início: só aparece com "Usa Jira" e mostra as tarefas do usuário em col
   const without = await tempDirectory('home-off-');
   await mkdir(without, { recursive: true }); await writeFile(path.join(without, 'settings.json'), JSON.stringify({ roots: [] }));
   app = await electron.launch({ args: [path.resolve('.')], env: { ...env(), RAMOS_TEST_DATA: without } });
+  await fakeJiraToken(app);
   let page = await app.firstWindow();
   await expect(page.getByRole('heading', { name: 'Seus projetos', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Início', exact: true })).toHaveCount(0);
@@ -22,6 +23,7 @@ test('Início: só aparece com "Usa Jira" e mostra as tarefas do usuário em col
   const data = await tempDirectory('home-on-');
   await mkdir(data, { recursive: true }); await writeFile(path.join(data, 'settings.json'), JSON.stringify({ roots: [], useJira: true }));
   app = await electron.launch({ args: [path.resolve('.')], env: { ...env(), RAMOS_TEST_DATA: data } });
+  await fakeJiraToken(app);
   await app.evaluate(async ({ session }) => {
     const status = (name: string, key: string) => ({ name, statusCategory: { key } });
     const sprint = (name: string, startDate: string) => [{ name, startDate, endDate: startDate }];
@@ -44,9 +46,6 @@ test('Início: só aparece com "Usa Jira" e mostra as tarefas do usuário em col
   // O Início carregou antes do Jira de teste existir; sair e voltar recarrega com a sessão de teste.
   await expect(page.getByRole('heading', { name: 'Início', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Jira', exact: true }).click();
-  await page.getByRole('button', { name: 'Abrir Jira' }).click();
-  await expect(page.getByText('Jira de teste')).toHaveCount(0); // o conteúdo está na tela nativa; só espera a sessão abrir
-  await page.waitForTimeout(1500);
   await page.getByRole('button', { name: 'Início', exact: true }).click();
 
   // Abre filtrado pela sprint mais recente (Sprint 13): só a sub-tarefa DDV-200 e a principal dela como contexto.
@@ -103,6 +102,7 @@ test('Jira: o filtro "Minhas tarefas" lista as tarefas do usuário, filtra pelo 
   const data = await tempDirectory('jira-mine-');
   await mkdir(data, { recursive: true }); await writeFile(path.join(data, 'settings.json'), JSON.stringify({ roots: [], useJira: true }));
   app = await electron.launch({ args: [path.resolve('.')], env: { ...env(), RAMOS_TEST_DATA: data } });
+  await fakeJiraToken(app);
   await app.evaluate(async ({ session }) => {
     const status = (name: string, key: string) => ({ name, statusCategory: { key } });
     const issues = [
@@ -123,8 +123,6 @@ test('Jira: o filtro "Minhas tarefas" lista as tarefas do usuário, filtra pelo 
   });
   const page = await app.firstWindow();
   await page.getByRole('button', { name: 'Jira', exact: true }).click();
-  await page.getByRole('button', { name: 'Abrir Jira' }).click();
-  await page.waitForTimeout(1500);
   await page.getByRole('button', { name: /Minhas tarefas/ }).click();
   const rows = page.locator('.jira-mine-row');
   await expect(rows).toHaveCount(3); // DDV-101, DDV-199 (principal da sub-tarefa DDV-200) e DDV-300
@@ -145,6 +143,7 @@ test('Início: muda o status pelo menu "Mover para" e arrastando o cartão (com 
   const data = await tempDirectory('home-move-');
   await mkdir(data, { recursive: true }); await writeFile(path.join(data, 'settings.json'), JSON.stringify({ roots: [], useJira: true }));
   app = await electron.launch({ args: [path.resolve('.')], env: { ...env(), RAMOS_TEST_DATA: data } });
+  await fakeJiraToken(app);
   await app.evaluate(async ({ session }) => {
     const status = (name: string, key: string) => ({ name, statusCategory: { key } });
     const issues = [
@@ -179,8 +178,6 @@ test('Início: muda o status pelo menu "Mover para" e arrastando o cartão (com 
   });
   const page = await app.firstWindow();
   await page.getByRole('button', { name: 'Jira', exact: true }).click();
-  await page.getByRole('button', { name: 'Abrir Jira' }).click();
-  await page.waitForTimeout(1500);
   await page.getByRole('button', { name: 'Início', exact: true }).click();
   await expect(page.locator('.kanban-card', { hasText: 'DDV-101' })).toHaveCount(1);
   // As 8 colunas são largas e rolam na horizontal; o zoom menor deixa todas na tela para o teste arrastar entre elas.
@@ -220,6 +217,7 @@ for (const mode of ['formato' as const, 'sem-sprint' as const]) {
     const data = await tempDirectory(`home-sprint-${mode}-`);
     await mkdir(data, { recursive: true }); await writeFile(path.join(data, 'settings.json'), JSON.stringify({ roots: [], useJira: true }));
     app = await electron.launch({ args: [path.resolve('.')], env: { ...env(), RAMOS_TEST_DATA: data } });
+    await fakeJiraToken(app);
     await app.evaluate(async ({ session }, testMode) => {
       const status = (name: string, key: string) => ({ name, statusCategory: { key } });
       const legacy = ['com.atlassian.greenhopper.service.sprint.Sprint@6b1f[id=12,rapidViewId=3,state=ACTIVE,name=Vendas - 2026.11/2,startDate=2026-11-09T10:00:00.000-03:00,endDate=2026-11-23T10:00:00.000-03:00]'];
@@ -245,8 +243,6 @@ for (const mode of ['formato' as const, 'sem-sprint' as const]) {
     }, mode);
     const page = await app.firstWindow();
     await page.getByRole('button', { name: 'Jira', exact: true }).click();
-    await page.getByRole('button', { name: 'Abrir Jira' }).click();
-    await page.waitForTimeout(1500);
     await page.getByRole('button', { name: 'Início', exact: true }).click();
     await expect(page.getByLabel('Coluna A fazer')).toContainText('DDV-2');
     if (mode === 'formato') {

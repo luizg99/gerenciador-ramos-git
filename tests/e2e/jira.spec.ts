@@ -1,7 +1,7 @@
 import { test, expect, _electron as electron, type ElectronApplication } from '@playwright/test';
 import path from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { tempDirectory } from '../helpers';
+import { tempDirectory, fakeJiraToken } from '../helpers';
 
 let app: ElectronApplication | undefined;
 test.afterEach(async () => { await app?.close(); app = undefined; });
@@ -12,6 +12,7 @@ test('Jira: cabeçalho, status, responsável, cópia de PR e ações de LogTime'
   await writeFile(path.join(data, 'settings.json'), JSON.stringify({ roots: [], useJira: true, useGemini: true }));
   const env = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => typeof value === 'string' && key !== 'ELECTRON_RUN_AS_NODE')) as Record<string, string>;
   app = await electron.launch({ args: [path.resolve('.')], env: { ...env, RAMOS_TEST_DATA: data } });
+  await fakeJiraToken(app);
   await app.evaluate(async ({ session }) => {
     (globalThis as any).jiraFixture = { mainStatus: 'OPEN', codingStatus: 'OPEN', assignee: 'luiz.ramos', worklogs: true, deleted: false, edited: false, transitionPosts: [], writes: [], flagged: true, flagCalls: 0 };
     await session.fromPartition('persist:team-jira').protocol.handle('https', async request => {

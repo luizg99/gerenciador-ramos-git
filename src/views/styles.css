@@ -1183,3 +1183,6 @@ nav button.push-pending.selected{box-shadow:inset 0 0 0 1.5px #d70015}
 .jira-steps li[data-state=error] .jira-step-icon{background:var(--red);border-color:var(--red);color:#fff}
 .jira-steps li[data-state=running] .jira-step-icon{border:0}
 .jira-steps-done{margin:12px 0 0;color:var(--green);font-weight:600}
+.jira-token-gate{max-width:560px;margin:24px auto;padding:32px;text-align:center}
+.jira-token-gate h2{margin:8px 0}
+.jira-token-gate p{color:var(--muted);margin:0 0 20px}

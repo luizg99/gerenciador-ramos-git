@@ -11,6 +11,7 @@ import { MyTasksPicker } from './MyTasksPicker';
 import { PR_DESCRIPTION_LIMIT, prBranchProblem, type PrBranchInfo } from '../models/prBranch';
 import { JIRA_BASE } from '../models/jira';
 import { JiraReport } from './JiraReport';
+import { JiraTokenGate } from './JiraTokenGate';
 import packageJson from '../../package.json';
 import { BranchPicker, CommitList } from './components';
 import { technicalGuide, technicalIntro } from './technicalGuide';
@@ -119,7 +120,7 @@ export function App({ controller: c }: { controller: AppController }) {
       {vm.busy && <div className="running" role="status"><span className="spinner"/> {vm.busyMessage || 'Carregando...'}</div>}
       {vm.status?.operation && <div className="alert error">Operação Git em andamento: {vm.status.operation}. Resolva ou cancele antes de continuar. <button onClick={c.cancelOperation} disabled={vm.busy}>Cancelar operação</button></div>}
       {c.mostrarResumos && <div hidden={vm.tab !== 'resumos'}><Resumos/></div>}
-      <div hidden={vm.tab !== 'jira'}><Jira active={vm.tab === 'jira'} openSettings={c.openJiraTokenSettings}/></div><fieldset className="page-content" disabled={vm.busy}>{vm.tab === 'projects' ? <Projects c={c} vm={vm}/> : vm.tab === 'settings' ? <Settings c={c} vm={vm}/> : vm.tab === 'gemini' ? <Gemini/> : vm.tab === 'home' ? <Home c={c}/> : vm.tab === 'jira' ? null : vm.tab === 'jiraReport' ? <JiraReport initialSquad={vm.snapshot.settings.ui?.jiraSquad} initialIgnored={vm.snapshot.settings.ui?.jiraIgnored} save={c.saveJiraSquad} initialPeriod={vm.snapshot.settings.ui} savePeriod={c.saveJiraPeriod}/> : !repo ? vm.busy || vm.loadingRepository ? null : <div className="empty"><h2>Selecione um projeto</h2><button onClick={c.chooseRoot}>Adicionar pasta de projetos</button></div> : vm.tab === 'switch' ? <Switch c={c} vm={vm}/> : vm.tab === 'history' ? <History c={c} vm={vm}/> : vm.tab === 'commit' ? <Changes c={c} vm={vm}/> : vm.tab === 'cherry' ? <Cherry c={c} vm={vm}/> : <PullRequest c={c} vm={vm}/>}</fieldset>{vm.tab === 'projects' && cloneOpen && <CloneDialog c={c} vm={vm} onClose={() => setCloneOpen(false)}/>}
+      <div hidden={vm.tab !== 'jira'}><JiraTokenGate active={vm.tab === 'jira'} openSettings={c.openJiraTokenSettings}><Jira/></JiraTokenGate></div><fieldset className="page-content" disabled={vm.busy}>{vm.tab === 'projects' ? <Projects c={c} vm={vm}/> : vm.tab === 'settings' ? <Settings c={c} vm={vm}/> : vm.tab === 'gemini' ? <Gemini/> : vm.tab === 'home' ? <JiraTokenGate openSettings={c.openJiraTokenSettings}><Home c={c}/></JiraTokenGate> : vm.tab === 'jira' ? null : vm.tab === 'jiraReport' ? <JiraTokenGate openSettings={c.openJiraTokenSettings}><JiraReport initialSquad={vm.snapshot.settings.ui?.jiraSquad} initialIgnored={vm.snapshot.settings.ui?.jiraIgnored} save={c.saveJiraSquad} initialPeriod={vm.snapshot.settings.ui} savePeriod={c.saveJiraPeriod}/></JiraTokenGate> : !repo ? vm.busy || vm.loadingRepository ? null : <div className="empty"><h2>Selecione um projeto</h2><button onClick={c.chooseRoot}>Adicionar pasta de projetos</button></div> : vm.tab === 'switch' ? <Switch c={c} vm={vm}/> : vm.tab === 'history' ? <History c={c} vm={vm}/> : vm.tab === 'commit' ? <Changes c={c} vm={vm}/> : vm.tab === 'cherry' ? <Cherry c={c} vm={vm}/> : <PullRequest c={c} vm={vm}/>}</fieldset>{vm.tab === 'projects' && cloneOpen && <CloneDialog c={c} vm={vm} onClose={() => setCloneOpen(false)}/>}
       </div></div>
       {vm.tortoiseLocked && <div className={`tortoise-toast ${vm.tortoiseOpened ? 'opened' : ''}`} role="status">{vm.tortoiseOpened ? <><span aria-hidden="true">✓</span>TortoiseGit aberto</> : <><span className="spinner"/>Abrindo o TortoiseGit, aguarde…</>}</div>}
       <ActivityLog progress={vm.progress} busy={vm.busy}/>
@@ -549,15 +550,15 @@ function JiraTokenSetting() {
   };
   const remove = async () => {
     setWorking(true); setState(null);
-    try { await window.gitManager.clearJiraToken(); setStatus('none'); setState({ kind: 'ok', text: 'Token removido. O app volta a usar o login da aba Jira.' }); }
+    try { await window.gitManager.clearJiraToken(); setStatus('none'); setState({ kind: 'ok', text: 'Token removido. As telas do Jira vão pedir um novo token.' }); }
     catch (error) { setState({ kind: 'error', text: (error as Error).message }); }
     finally { setWorking(false); }
   };
   return <div className="setting-row jira-token"><div>
-    <strong>Token do Jira <small>(opcional)</small></strong>
-    {status === 'refused' && <p className="inline-warning" role="alert">O Jira recusou o token (ele pode ter vencido ou sido revogado). Enquanto isso, o app usa o login da aba Jira. Gere um novo token e cole abaixo.</p>}
-    {status === 'ok' && <p className="jira-token-ok" role="status">✓ Token configurado nas Configurações: o app usa o token e não exige login no Jira.</p>}
-    {status === 'none' && <p>Cole um token de acesso pessoal do Jira para não depender do login. Sem token, vale o login da aba Jira.</p>}
+    <strong>Token do Jira</strong>
+    {status === 'refused' && <p className="inline-warning" role="alert">O Jira recusou o token (ele pode ter vencido ou sido revogado). Gere um novo token e cole abaixo.</p>}
+    {status === 'ok' && <p className="jira-token-ok" role="status">✓ Token configurado: as telas do Jira usam o seu token.</p>}
+    {status === 'none' && <p>Cole o seu token de acesso pessoal do Jira. As telas do Jira (Início, Jira e Relatório jira) só funcionam com ele.</p>}
     <div className="jira-token-form">
       <input id="jira-token-input" type="password" autoComplete="off" spellCheck={false} aria-label="Token de acesso pessoal do Jira" placeholder={configured ? 'Novo token (substitui o atual)' : 'Cole o token aqui'} value={token} onChange={e => setToken(e.target.value)}/>
       <button className="primary" disabled={working || token.trim().length < 8} onClick={() => void save()}>{working ? 'Verificando…' : 'Salvar token'}</button>

@@ -31,3 +31,10 @@ export async function fixture() {
 export async function change(repo: string, file: string, content: string, message: string) {
   await writeFile(path.join(repo, file), content); await git(repo, 'add', '--', file); await git(repo, 'commit', '-m', message); return git(repo, 'rev-parse', 'HEAD');
 }
+
+// Nos testes de tela do Jira: faz o app achar que há um token configurado (as chamadas continuam indo para o Jira simulado).
+// Espera a janela abrir: o app registra as respostas antes de criá-la, e trocar antes disso derruba o app (registro duplicado).
+export async function fakeJiraToken(app: import('@playwright/test').ElectronApplication) {
+  await app.firstWindow();
+  await app.evaluate(({ ipcMain }) => { ipcMain.removeHandler('jira:tokenStatus'); ipcMain.handle('jira:tokenStatus', () => ({ ok: true, value: 'ok' })); });
+}

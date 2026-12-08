@@ -1,7 +1,7 @@
 import { test, expect, _electron as electron, type ElectronApplication } from '@playwright/test';
 import path from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { tempDirectory } from '../helpers';
+import { tempDirectory, fakeJiraToken } from '../helpers';
 
 let app: ElectronApplication | undefined;
 test.afterEach(async () => { await app?.close(); app = undefined; });
@@ -13,6 +13,7 @@ async function openJira(mainWorklogs: boolean, mainEstimate = 0) {
   await writeFile(path.join(data, 'settings.json'), JSON.stringify({ roots: [], useJira: true }));
   const env = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => typeof value === 'string' && key !== 'ELECTRON_RUN_AS_NODE')) as Record<string, string>;
   app = await electron.launch({ args: [path.resolve('.')], env: { ...env, RAMOS_TEST_DATA: data } });
+  await fakeJiraToken(app);
   await app.evaluate(async ({ session }, { mainWorklogs, mainEstimate }) => {
     const user = { displayName: 'Luiz Ramos', name: 'luiz.ramos', key: 'luiz.ramos' };
     const entry = (id: string, timeSpent: string, seconds: number, comment: string) => ({ id, timeSpent, timeSpentSeconds: seconds, started: '2026-10-20T12:00:00.000+0000', comment, author: user });
@@ -157,7 +158,7 @@ test('Jira com token: não há painel do Jira para ampliar, então o formulário
   await writeFile(path.join(data, 'settings.json'), JSON.stringify({ roots: [], useJira: true }));
   const env = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => typeof value === 'string' && key !== 'ELECTRON_RUN_AS_NODE')) as Record<string, string>;
   app = await electron.launch({ args: [path.resolve('.')], env: { ...env, RAMOS_TEST_DATA: data } });
-  await app.evaluate(({ ipcMain }) => { ipcMain.removeHandler('jira:tokenStatus'); ipcMain.handle('jira:tokenStatus', () => ({ ok: true, value: 'ok' })); });
+  await fakeJiraToken(app);
   const page = await app.firstWindow();
   await page.getByRole('button', { name: 'Jira', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Encerrar tarefa' })).toBeVisible();

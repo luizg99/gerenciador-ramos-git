@@ -46,7 +46,6 @@ export function Home({ c }: { c: AppController }) {
   const [menu, setMenu] = useState<{ x: number; y: number; key: string; depth: number } | null>(null);
   const [progressTick, setProgressTick] = useState(0);
   // Com token do Jira nas Configurações o login não é necessário: o botão "fazer login" só aparece sem token (null = ainda checando).
-  const [viaToken, setViaToken] = useState<boolean | null>(null);
   const [flagging, setFlagging] = useState<{ key: string } | null>(null);
   const [flagClass, setFlagClass] = useState<string>(IMPEDIMENT_CLASSES[0].id);
   const [flagComment, setFlagComment] = useState('');
@@ -149,7 +148,6 @@ export function Home({ c }: { c: AppController }) {
   const load = async () => {
     const token = ++run.current;
     setLoading(true); setError(''); failed.current = false;
-    void window.gitManager.jiraTokenStatus().then(status => setViaToken(status === 'ok')).catch(() => setViaToken(false));
     try {
       const board = await fetchMyBoard();
       if (token !== run.current) return;
@@ -158,8 +156,6 @@ export function Home({ c }: { c: AppController }) {
     finally { if (token === run.current) setLoading(false); }
   };
   useEffect(() => { if (enabled) void load(); return () => { run.current++; }; }, [enabled]);
-  // Se a sessão do Jira ainda estava abrindo (ou o login acabou de ser feito), tenta de novo quando ela ficar pronta.
-  useEffect(() => window.gitManager.onJiraState(state => { if (state.phase === 'ready' && failed.current) void load(); }), []);
 
   if (!enabled) return <section className="card"><div className="empty"><span className="empty-symbol">▤</span><h3>Suas tarefas do Jira ficam aqui</h3><p>Ative “Usa Jira” nas configurações para ver as tarefas atribuídas a você em formato de quadro.</p><button className="primary" onClick={() => c.selectTab('settings')}>Abrir configurações</button></div></section>;
   // As sprints do time entram na lista mesmo sem tarefa sua: dá para ver o progresso da sprint atual com o quadro vazio.
@@ -199,7 +195,7 @@ export function Home({ c }: { c: AppController }) {
       </> : progress.error ? <p className="sprint-note">Não foi possível calcular o progresso da sprint: {progress.error}</p> : <p className="sprint-note">Calculando o progresso da sprint…</p>}
     </section>}
     {moveError && <div className="alert error" role="alert"><strong>Status não alterado</strong><p>{moveError}</p><button onClick={() => setMoveError('')}>Fechar</button></div>}
-    {error && <div className="alert error" role="alert"><strong>Não foi possível carregar suas tarefas</strong><p>{error}</p><div className="kanban-error-actions"><button onClick={() => void load()}>Tentar de novo</button>{viaToken === false && <button onClick={() => c.selectTab('jira')}>Abrir o Jira para fazer login</button>}</div></div>}
+    {error && <div className="alert error" role="alert"><strong>Não foi possível carregar suas tarefas</strong><p>{error}</p><div className="kanban-error-actions"><button onClick={() => void load()}>Tentar de novo</button></div></div>}
     {shown && !hasCards(shown) && !error && <p className="kanban-empty-note">{effective ? 'Nenhuma tarefa sua nessa sprint.' : 'Nenhuma tarefa em aberto atribuída a você.'}</p>}
     {!!shown?.length && <div className="kanban-columns" ref={columnsRef} onDragOver={event => {
       // Arrastando um cartão perto da borda, a lista de colunas rola sozinha para dar para chegar às colunas fora da tela.

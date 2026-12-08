@@ -1,5 +1,5 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { JiraBounds, JiraBrowserState, JiraCurrentUser, JiraFieldMeta, JiraIssue, JiraMethod, JiraTransition, JiraWorklog } from '../models/jira';
+import { memo, useEffect, useRef, useState } from 'react';
+import type { JiraCurrentUser, JiraFieldMeta, JiraIssue, JiraMethod, JiraTransition, JiraWorklog } from '../models/jira';
 import { RichPaste } from './RichPaste';
 import { cachedBoard, fetchMyBoard, type MyBoard } from './jiraMine';
 import { normalizeText } from '../models/jiraReport';
@@ -31,21 +31,11 @@ const withDate = (dateValue: string, dateTimeValue: string) => {
 const formatDate = (value?: string) => value ? new Date(value).toLocaleString('pt-BR') : '';
 
 // memo: a tela do Jira fica sempre montada; sem isso, cada tecla digitada em outra aba a redesenhava inteira.
-// Depois de abrir as Configurações, espera o campo do token aparecer (a tela troca de forma assíncrona) e põe o foco nele.
-function focusTokenField() {
-  let tries = 0;
-  const attempt = () => {
-    const field = document.getElementById('jira-token-input') as HTMLInputElement | null;
-    if (field && field.offsetParent !== null) { field.scrollIntoView({ block: 'center' }); field.focus(); return; }
-    if (++tries < 40) setTimeout(attempt, 50);
-  };
-  setTimeout(attempt, 50);
-}
-export const Jira = memo(function Jira({ active = true, openSettings }: { active?: boolean; openSettings?: () => void }) {
+export const Jira = memo(function Jira() {
   const [generation, setGeneration] = useState(0);
-  return <JiraForm key={generation} active={active} openSettings={openSettings} clear={() => setGeneration(value => value + 1)}/>;
+  return <JiraForm key={generation} clear={() => setGeneration(value => value + 1)}/>;
 });
-function JiraForm({ active, clear, openSettings }: { active: boolean; clear: () => void; openSettings?: () => void }) {
+function JiraForm({ clear }: { clear: () => void }) {
   const [estimates, setEstimates] = useState<Record<string, string>>({});
   const [key, setKey] = useState('');
   // Filtro "Minhas tarefas": lista as tarefas atribuídas ao usuário logado; clicar em uma carrega o fluxo dela.
@@ -96,44 +86,12 @@ function JiraForm({ active, clear, openSettings }: { active: boolean; clear: () 
   }, [closeDialogOpen]);
   // Para qual subtarefa mover cada LogTime lançado por engano na tarefa principal.
   const [moveTargets, setMoveTargets] = useState<Record<string, string>>({});
-  const [browserState, setBrowserState] = useState<JiraBrowserState>({ phase: 'loading', message: 'Abrindo Jira…' });
-  const [expanded, setExpanded] = useState(false);
-  // Com token do Jira nas Configurações o app não precisa do login: o painel do site some e o fluxo ocupa a tela toda.
-  const [viaToken, setViaToken] = useState(false);
-  useEffect(() => { if (active) void window.gitManager.jiraTokenStatus().then(status => setViaToken(status === 'ok')).catch(() => setViaToken(false)); }, [active]);
-  const browser = useRef<HTMLDivElement>(null);
-  const reposition = useRef<() => void>(() => {});
   const assigned = related.filter(issue => roles[issue.key]);
   const coding = assigned.filter(issue => roles[issue.key] === 'coding');
   const support = assigned.filter(issue => roles[issue.key] === 'support');
   const reviewType = createMeta?.projects?.find(project => project.key === main?.fields.project?.key)?.issuetypes?.find(type => type.id === codeReviewType);
   const createFieldsForReview = Object.entries(reviewType?.fields ?? {}).filter(([id]) => !['project', 'issuetype', 'summary', 'description', 'assignee', 'reporter', 'parent'].includes(id));
   const reviewNeedsParent = !!reviewType && (reviewType.subtask === true || !!reviewType.fields?.parent);
-  useLayoutEffect(() => { reposition.current(); });
-  useEffect(() => {
-    const unsubscribe = window.gitManager.onJiraState(setBrowserState);
-    void window.gitManager.jiraState().then(setBrowserState).catch(e => setError(e.message));
-    return unsubscribe;
-  }, []);
-  useEffect(() => {
-    if (!active) return;
-    if (viaToken) { void window.gitManager.jiraView(null).catch(() => {}); return; }
-    let frame = 0, last = '';
-    const resize = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const el = browser.current; if (!el) return;
-        const r = el.getBoundingClientRect();
-        const bounds = { x: r.x, y: Math.max(0, r.y), width: r.width, height: Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(0, r.top)) };
-        const value = JSON.stringify(bounds);
-        if (value !== last) { last = value; void window.gitManager.jiraView(bounds as JiraBounds).catch(e => setError(e.message)); }
-      });
-    };
-    const observer = new ResizeObserver(resize); reposition.current = resize;
-    if (browser.current) observer.observe(browser.current);
-    observer.observe(document.body); addEventListener('resize', resize); addEventListener('scroll', resize, true); resize();
-    return () => { reposition.current = () => {}; cancelAnimationFrame(frame); observer.disconnect(); removeEventListener('resize', resize); removeEventListener('scroll', resize, true); void window.gitManager.jiraView(null).catch(() => {}); };
-  }, [active, viaToken]);
   const request = async <T,>(path: string, method: JiraMethod = 'GET', body?: unknown) => await window.gitManager.jiraRequest(path, method, body) as T;
   const action = async (work: () => Promise<void>) => {
     setBusy(true); setError(''); setNotice('');
@@ -507,7 +465,6 @@ function JiraForm({ active, clear, openSettings }: { active: boolean; clear: () 
     setNotice('Texto dos PRs copiado. Já pode colar no chat.');
   });
   const causeOptions = main ? Object.entries(editMeta[main.key]?.fields ?? {}).filter(([, field]) => /causa|ocorr[eê]ncia/i.test(field.name)) : [];
-  const browserAction = (fn: () => Promise<void>) => action(fn);
   const renderWorklog = (issue: JiraIssue, entry: JiraWorklog) => {
     const id = `${issue.key}:${entry.id}`;
     const editing = editingWorklog === id;
@@ -533,11 +490,9 @@ function JiraForm({ active, clear, openSettings }: { active: boolean; clear: () 
     </div>;
   };
   return <>
-  {!viaToken && openSettings && <p className="jira-token-note" role="note">Com o token do Jira você não precisa fazer login no painel ao lado. <button type="button" className="quiet" onClick={() => { openSettings(); focusTokenField(); }}>Configurar token</button></p>}
-  <section className={`jira-layout ${expanded || viaToken ? 'expanded' : ''}`}>
-    {/* Com token não há painel do Jira para ampliar: o formulário fica sempre visível. */}
-    {(!expanded || viaToken) && <section className="card jira-workflow">
-      <div className="card-heading"><div><h2>Encerrar tarefa</h2></div>{!viaToken && <button className="quiet" onClick={() => setExpanded(true)}>Ampliar Jira</button>}</div>
+  <section className="jira-layout expanded">
+    <section className="card jira-workflow">
+      <div className="card-heading"><div><h2>Encerrar tarefa</h2></div></div>
       <div className="jira-workflow-scroll">
         <label className="jira-search-label" htmlFor="jira-issue-key">Tarefa principal</label>
         <div className="jira-toolbar jira-search"><input id="jira-issue-key" aria-label="Chave da tarefa principal" placeholder="Ex.: DDVENDAS-61611 ou link da tarefa" value={key} onChange={e => setKey(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void loadIssue(); }}/><button className="primary" disabled={busy || !key.trim()} onClick={() => void loadIssue()}>{busy ? 'Aguarde…' : 'Carregar tarefa'}</button><button className="quiet" disabled={busy} onClick={clear}>Limpar tarefa...</button></div>
@@ -673,8 +628,7 @@ function JiraForm({ active, clear, openSettings }: { active: boolean; clear: () 
           </section>
         </>}
       </div>
-    </section>}
-    {!viaToken && <section className="card jira-browser"><div className="card-heading"><div><h2>Jira da equipe</h2><p>{browserState.message}</p></div><div><button className="quiet" disabled={busy} onClick={() => void browserAction(() => window.gitManager.jiraOpen())}>Abrir Jira</button>{expanded && <button className="quiet" onClick={() => setExpanded(false)}>Mostrar fluxo</button>}</div></div><p className="jira-browser-address" title={browserState.url}>{browserState.url ?? JIRA_BASE}</p><div ref={browser} className="jira-browser-surface" aria-label="Sessão do Jira"/></section>}
+    </section>
   </section>
   </>;
 }

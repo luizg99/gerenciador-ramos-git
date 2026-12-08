@@ -1,7 +1,7 @@
 import { test, expect, _electron as electron, type ElectronApplication } from '@playwright/test';
 import path from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { fixture } from '../helpers';
+import { fixture, fakeJiraToken } from '../helpers';
 
 let app: ElectronApplication | undefined;
 test.afterEach(async () => { await app?.close(); app = undefined; });
@@ -15,6 +15,7 @@ async function launch(settings: object = allMenus, opts: { dirty?: boolean; open
   if (opts.dirty) await writeFile(path.join(f.repo, 'README.md'), 'Projeto alterado\n');
   const env = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => typeof value === 'string' && key !== 'ELECTRON_RUN_AS_NODE')) as Record<string, string>;
   app = await electron.launch({ args: [path.resolve('.')], env: { ...env, RAMOS_TEST_DATA: data } });
+  await fakeJiraToken(app);
   const page = await app.firstWindow();
   if (opts.open !== false) await page.getByRole('button', { name: /work.*Abrir projeto/ }).click();
   return { page, f };
@@ -38,10 +39,11 @@ test('nenhuma tela usa rótulo acima do título', async () => {
   }
 });
 
-test('Jira: nota curta de token, sem rótulo acima do título e estado vazio de uma frase', async () => {
+test('Jira com token: sem nota de token nem painel de login, sem rótulo acima do título e estado vazio de uma frase', async () => {
   const { page } = await launch(allMenus, { open: false });
   await menu(page, 'Jira');
-  await expect(page.getByRole('button', { name: 'Configurar token', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Configurar token', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Jira da equipe' })).toHaveCount(0);
   await expect(page.getByText('Para sumir a tela do Jira')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Encerrar tarefa' })).toBeVisible();
   await expect(page.getByPlaceholder('Ex.: DDVENDAS-61611 ou link da tarefa')).toBeVisible();
