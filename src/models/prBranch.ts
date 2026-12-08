@@ -12,3 +12,13 @@ export function prBranchProblem(info: PrBranchInfo | undefined): { error: string
   if (info.sourceState === 'local' && info.ahead && info.ahead > 0) return { error: '', toPush: info.ahead };
   return null;
 }
+
+// Junta o cálculo local (sem rede) com os commits que o Azure informou para cada par (null = o Azure não respondeu).
+// Devolve null quando algum ramo publicado ficou sem resposta do Azure: aí é preciso buscar pelo git.
+export function withAzureCommits(local: PrBranchInfo[], azure: ({ ahead: number; description: string } | null)[]): PrBranchInfo[] | null {
+  if (local.some((item, index) => !azure[index] && item.sourceState !== 'local')) return null;
+  return local.map((item, index) => {
+    const found = azure[index];
+    return found ? { ...item, sourceState: 'remote', targetState: 'remote', ahead: found.ahead, description: found.description || undefined } : item;
+  });
+}

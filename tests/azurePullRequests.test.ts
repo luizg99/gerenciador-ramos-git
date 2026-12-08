@@ -101,3 +101,24 @@ describe('Consulta automática de PRs Azure', () => {
     }
   });
 });
+
+describe('Commits da origem que faltam no destino, pela API do Azure', () => {
+  it('pede os commits da origem que não estão no destino e devolve só o título, do mais antigo ao mais novo', async () => {
+    const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ count: 2, value: [
+      { commitId: 'b', comment: 'Segundo commit\n\nCorpo longo', commentTruncated: true },
+      { commitId: 'a', comment: 'Primeiro commit' }
+    ] }));
+    const result = await new AzurePullRequests(async () => 'Bearer token', request).commitTitles('repo', info, 'feature/x', 'dev');
+    expect(result).toEqual({ ahead: 2, description: '- Primeiro commit\n- Segundo commit' });
+    const url = new URL(String(request.mock.calls[0][0]));
+    expect(url.pathname).toContain('/_apis/git/repositories/VA41-PCSIS4139/commits');
+    expect(url.searchParams.get('searchCriteria.itemVersion.version')).toBe('feature/x');
+    expect(url.searchParams.get('searchCriteria.itemVersion.versionType')).toBe('branch');
+    expect(url.searchParams.get('searchCriteria.compareVersion.version')).toBe('dev');
+    expect(url.searchParams.get('searchCriteria.compareVersion.versionType')).toBe('branch');
+  });
+  it('falha (para o app usar o caminho pelo git) quando o Azure não responde bem', async () => {
+    const request = vi.fn<typeof fetch>().mockResolvedValue(new Response('', { status: 404 }));
+    await expect(new AzurePullRequests(async () => 'Bearer token', request).commitTitles('repo', info, 'so-local', 'dev')).rejects.toThrow();
+  });
+});

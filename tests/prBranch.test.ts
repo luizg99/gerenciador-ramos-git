@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GitService } from '../electron/services/gitService';
-import { prBranchProblem, type PrBranchInfo } from '../src/models/prBranch';
+import { prBranchProblem, withAzureCommits, type PrBranchInfo } from '../src/models/prBranch';
 import path from 'node:path';
 import { change, fixture, git } from './helpers';
 
@@ -68,5 +68,23 @@ describe('verificação dos ramos do pull request', () => {
     const [item] = await new GitService().prBranchInfo(repo, 'origin', [{ source, target: 'dev' }]);
     expect(item).toMatchObject({ sourceState: 'remote', ahead: 2 });
     expect(item.description).toBeUndefined();
+  });
+});
+
+describe('junta a resposta do Azure com o que há localmente', () => {
+  const local = (patch: Partial<PrBranchInfo>): PrBranchInfo => ({ source: 'feature', target: 'dev', sourceState: 'remote', targetState: 'remote', ahead: 5, ...patch });
+  it('com o Azure respondendo, usa a contagem e o texto dele (os ramos existem no servidor)', () => {
+    expect(withAzureCommits([local({ sourceState: 'none', ahead: null })], [{ ahead: 2, description: '- A\n- B' }])).toEqual([
+      { source: 'feature', target: 'dev', sourceState: 'remote', targetState: 'remote', ahead: 2, description: '- A\n- B' }
+    ]);
+  });
+  it('sem commits no Azure, ahead 0 e sem descrição', () => {
+    expect(withAzureCommits([local({})], [{ ahead: 0, description: '' }])?.[0]).toMatchObject({ ahead: 0, description: undefined });
+  });
+  it('ramo só local: o Azure não o conhece e vale o cálculo local', () => {
+    expect(withAzureCommits([local({ sourceState: 'local', ahead: 1 })], [null])).toEqual([local({ sourceState: 'local', ahead: 1 })]);
+  });
+  it('Azure falhou para um ramo publicado: precisa do caminho pelo git', () => {
+    expect(withAzureCommits([local({}), local({ target: 'main' })], [{ ahead: 1, description: '- A' }, null])).toBeNull();
   });
 });

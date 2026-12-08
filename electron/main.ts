@@ -29,6 +29,7 @@ import { nomeSprint } from '../src/models/resumos/exportacao';
 import { custoEstimado, somarUso, usoVazio, versaoDeCache } from '../src/models/resumos/modelos';
 import { mesclarEdicao } from '../src/models/resumos/tela';
 import { MODELO_PADRAO, type ResultadoLote } from '../src/models/resumos/tipos';
+import { withAzureCommits } from '../src/models/prBranch';
 import { openTortoise } from './services/tortoiseGit';
 import { watchForUpdates } from './services/autoUpdate';
 let gemini: GeminiBrowser;
@@ -194,10 +195,15 @@ function registerIpc() {
     return { ...result, message };
   }));
   // Consulta de leitura que roda a cada mudança na tela de PR: não bloqueia as outras ações. Com uma operação em andamento, não busca no remoto.
+  // Primeiro pergunta ao Azure (instantâneo, como o site); só se ele não responder busca os ramos pelo git (lento em repositório grande).
   handle('git:prBranchInfo', z.tuple([id, prPairsSchema]), async (id, pairs) => {
     const repo = controller.repository(id);
     const info = await controller.git.pullRequestInfo(repo);
-    return controller.git.prBranchInfo(repo, info.remote ?? 'origin', pairs, !controller.busy);
+    const remote = info.remote ?? 'origin';
+    const local = await controller.git.prBranchInfo(repo, remote, pairs, false);
+    const azure = new AzurePullRequests();
+    const found = await Promise.all(local.map(item => item.sourceState === 'local' ? null : azure.commitTitles(repo, info, item.source, item.target).catch(() => null)));
+    return withAzureCommits(local, found) ?? controller.git.prBranchInfo(repo, remote, pairs, !controller.busy);
   });
   handle('git:findPullRequests', z.tuple([id, prPairsSchema]), (id, pairs) => controller.exclusive(async () => {
     const repo = controller.repository(id);

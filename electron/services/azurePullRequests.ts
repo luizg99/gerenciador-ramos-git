@@ -32,6 +32,30 @@ export function gitAuthorization(repo: string, webUrl: string): Promise<string> 
 const responseSchema = z.object({ value: z.array(z.object({ pullRequestId: z.number().int().positive(), sourceRefName: z.string(), targetRefName: z.string(), status: z.string() })) });
 export class AzurePullRequests {
   constructor(private authorization = gitAuthorization, private request: typeof fetch = fetch) {}
+  // Commits da origem que o destino não tem, calculados no servidor (rápido como o site, sem git fetch).
+  // Devolve o mesmo texto do "Add commit messages": só o título de cada commit, do mais antigo ao mais novo.
+  // Qualquer falha lança erro: quem chama volta para o cálculo pelo git.
+  async commitTitles(repo: string, info: PullRequestInfo, source: string, target: string): Promise<{ ahead: number; description: string }> {
+    if (!info.webUrl) throw new Error('O remoto deste repositório não é do Azure DevOps.');
+    const web = new URL(info.webUrl);
+    const marker = web.pathname.indexOf('/_git/');
+    if (web.protocol !== 'https:' || marker < 0) throw new Error('O remoto deste repositório não é do Azure DevOps.');
+    const limit = 1000;
+    const url = new URL(`${web.origin}${web.pathname.slice(0, marker)}/_apis/git/repositories/${web.pathname.slice(marker + 6)}/commits`);
+    url.search = new URLSearchParams({
+      'api-version': '7.1', 'searchCriteria.$top': String(limit),
+      'searchCriteria.itemVersion.version': source, 'searchCriteria.itemVersion.versionType': 'branch',
+      'searchCriteria.compareVersion.version': target, 'searchCriteria.compareVersion.versionType': 'branch'
+    }).toString();
+    const authorization = await this.authorization(repo, info.webUrl);
+    const response = await this.request(url, { headers: { Authorization: authorization, Accept: 'application/json' }, redirect: 'manual', signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error(`O Azure retornou HTTP ${response.status} ao listar os commits.`);
+    const parsed = z.object({ value: z.array(z.object({ comment: z.string() })) }).safeParse(await response.json());
+    if (!parsed.success) throw new Error('Resposta inválida do Azure ao listar os commits.');
+    if (parsed.data.value.length >= limit) throw new Error('Commits demais para listar pelo Azure.');
+    const titles = parsed.data.value.map(commit => commit.comment.split('\n')[0].trim()).filter(Boolean).reverse();
+    return { ahead: parsed.data.value.length, description: titles.map(title => `- ${title}`).join('\n') };
+  }
   async create(repo: string, info: PullRequestInfo, input: { source: string; target: string }[], describe: (source: string, target: string) => Promise<string>, overrides: (string | null)[] = []): Promise<CreatedPullRequests> {
     const pairs = prPairsSchema.parse(input);
     if (overrides.length > pairs.length) throw new Error('Textos de descrição demais para a quantidade de PRs.');
