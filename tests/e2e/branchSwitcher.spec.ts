@@ -26,13 +26,13 @@ test('Ramo atual: troca de ramo pelo topo, avisa quando o ramo não existe e lev
 
   // Ramo que não existe: avisa, oferece criar e leva à tela de criação (criação dinâmica desmarcada) com o nome digitado.
   await page.getByRole('button', { name: 'Criar / Alterar ramo', exact: true }).click();
-  await expect(page.getByLabel(/Criação dinâmica de ramos/)).toBeChecked();
+  await expect(page.getByLabel(/Criar vários ramos de uma vez/)).toBeChecked();
   await page.getByRole('button', { name: 'Trocar de ramo' }).click();
   await page.getByLabel('Buscar ramo').fill('feature/nova-coisa');
   await expect(page.getByRole('alert')).toContainText('O ramo feature/nova-coisa não existe.');
   await page.getByRole('button', { name: 'Criar o ramo “feature/nova-coisa”' }).click();
   await expect(page.getByRole('heading', { name: 'Criar / Alterar ramo', exact: true })).toBeVisible();
-  await expect(page.getByLabel(/Criação dinâmica de ramos/)).not.toBeChecked();
+  await expect(page.getByLabel(/Criar vários ramos de uma vez/)).not.toBeChecked();
   await expect(page.getByLabel('Ramo', { exact: true })).toHaveValue('feature/nova-coisa');
   await expect(page.getByRole('button', { name: 'Criar ramo e trocar →' })).toBeVisible();
 

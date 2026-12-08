@@ -205,7 +205,7 @@ function CloneDialog({ c, vm, onClose }: Props & { onClose: () => void }) {
 const branchExists = (branches: ViewModel['branches'], name: string) => branches.some(b => b.name === name || b.remote && b.name.slice(b.name.indexOf('/') + 1) === name);
 const validBranchName = (name: string) => ref.safeParse(name).success && !name.endsWith('/') && !name.endsWith('.lock');
 const asBranch = (name: string) => ({ ref: `refs/heads/${name}`, name, remote: false, current: false, upstream: '' });
-const modes = [{ value: 'block', title: 'Bloquear a troca', text: 'Só troca quando não há arquivos pendentes.', tag: 'Padrão' }, { value: 'carry', title: 'Levar alterações', text: 'Mantém suas alterações no novo ramo, se o Git permitir.' }, { value: 'stash', title: 'Guardar no stash', text: 'Guarda tudo no stash. Não reaplica automaticamente.' }] as const;
+const modes = [{ value: 'block', title: 'Bloquear a troca', text: 'Só troca quando não há arquivos pendentes.' }, { value: 'carry', title: 'Levar alterações', text: 'Mantém suas alterações no novo ramo, se o Git permitir.' }, { value: 'stash', title: 'Guardar no stash', text: 'Guarda tudo no stash. Não reaplica automaticamente.' }] as const;
 function Switch({ c, vm }: Props) {
   const noSwitchDialog = useRef<HTMLDialogElement>(null);
   const dirty = !!vm.status?.files.length;
@@ -229,7 +229,6 @@ function Switch({ c, vm }: Props) {
   const rowsReady = filledRows > 0 && rows.every(r => !r.error);
   const switchRow = vm.switchRow !== null && rows[vm.switchRow]?.name ? vm.switchRow : null;
   const switching = !vm.dynamicBranches || switchRow !== null;
-  const switchLabel = vm.dynamicBranches ? switchRow !== null ? rows[switchRow].name : 'nenhum (os ramos serão apenas criados)' : target ? creating ? `${target} (novo, a partir de ${base || '—'})` : target : '—';
   return <section className="card switch-card">
     <dialog ref={noSwitchDialog} className="issue-dialog" aria-labelledby="no-switch-title">
       <h2 id="no-switch-title">Nenhum ramo marcado para trocar</h2>
@@ -237,10 +236,10 @@ function Switch({ c, vm }: Props) {
       <div className="card-actions"><button autoFocus onClick={() => noSwitchDialog.current?.close()}>Voltar</button><button className="primary" onClick={() => { noSwitchDialog.current?.close(); void c.createBranches(); }}>Criar sem trocar</button></div>
     </dialog>
     <div className="summary"><span>Atual <strong>⑂ {current || '—'}</strong></span><span className={dirty ? 'amber' : 'green'}>{dirty ? `${vm.status?.files.length} arquivos alterados` : 'Sem alterações locais'}</span><span>↑ {vm.status?.ahead ?? 0} para enviar · ↓ {vm.status?.behind ?? 0} para receber</span>
-      <label className="manual-check dynamic-toggle"><input type="checkbox" checked={vm.dynamicBranches} onChange={e => c.setDynamicBranches(e.target.checked)}/>Criação dinâmica de ramos <small>(até 4 de uma vez)</small></label></div>
-    {vm.dynamicBranches && <p className="dynamic-hint" role="note">Para apenas trocar de ramo ou criar um único ramo, desmarque “Criação dinâmica de ramos”. Com ela marcada, use as linhas abaixo para criar até 4 ramos de uma vez (linhas sem nome são ignoradas).</p>}
+      <label className="manual-check dynamic-toggle"><input type="checkbox" checked={vm.dynamicBranches} onChange={e => c.setDynamicBranches(e.target.checked)}/>Criar vários ramos de uma vez</label></div>
+    {vm.dynamicBranches && <p className="dynamic-hint" role="note">Para trocar de ramo ou criar só um, desmarque “Criar vários ramos de uma vez”. Linhas sem nome são ignoradas.</p>}
     {vm.dynamicBranches ? <div className="batch">
-      <div className="pr-toolbar"><div className="pr-toggles"><label className="manual-check"><input type="checkbox" checked={vm.rememberBranchBases} onChange={e => c.setRememberBranchBases(e.target.checked)}/>Lembrar “A partir de”</label><label className="manual-check"><input type="checkbox" checked={vm.publishNew} onChange={e => c.set({ publishNew: e.target.checked })}/>Enviar os ramos novos para o remoto (push) depois de criar (recomendado: o cherry-pick exige o destino no remoto)</label></div><div className="pr-preferences"><button type="button" className="quiet" onClick={c.clearBranchBases}>Limpar “A partir de”</button></div></div>
+      <div className="pr-toolbar"><div className="pr-toggles"><label className="manual-check"><input type="checkbox" checked={vm.rememberBranchBases} onChange={e => c.setRememberBranchBases(e.target.checked)}/>Lembrar “A partir de”</label><label className="manual-check"><input type="checkbox" checked={vm.publishNew} onChange={e => c.set({ publishNew: e.target.checked })}/>Enviar os ramos novos para o remoto (push) — necessário para o cherry-pick</label></div><div className="pr-preferences"><button type="button" className="quiet" onClick={c.clearBranchBases}>Limpar “A partir de”</button></div></div>
       {vm.branchRows.map((row, index) => <div className="batch-row" key={index}>
         <span className="step-number">{index + 1}</span>
         <label className="field"><span>Nome</span><input aria-label={`Nome do ramo ${index + 1}`} value={row.name} onChange={e => c.setBranchRow(index, { name: e.target.value })} placeholder="feature/novo-ramo" spellCheck={false} autoComplete="off"/></label>
@@ -258,7 +257,7 @@ function Switch({ c, vm }: Props) {
         <label className="manual-check"><input type="checkbox" checked={vm.publishNew} onChange={e => c.set({ publishNew: e.target.checked })}/>Enviar o ramo novo para o remoto (push) depois de criar</label></>}
       </div>}
     </>}
-    {switching && <><p className="section-label">Se houver alterações locais</p><div className={`mode-grid ${dirty ? '' : 'compact'}`}>{modes.map(mode => <label key={mode.value} className={`mode-card ${vm.switchMode === mode.value ? 'active' : ''}`}><input type="radio" name="mode" value={mode.value} checked={vm.switchMode === mode.value} onChange={() => c.set({ switchMode: mode.value })}/><div><strong>{mode.title}{'tag' in mode && <span>{mode.tag}</span>}</strong><p>{mode.text}</p></div></label>)}</div>
+    {switching && <><p className="section-label">Se houver arquivos sem commit</p><div className={`mode-grid ${dirty ? '' : 'compact'}`}>{modes.map(mode => <label key={mode.value} className={`mode-card ${vm.switchMode === mode.value ? 'active' : ''}`}><input type="radio" name="mode" value={mode.value} checked={vm.switchMode === mode.value} onChange={() => c.set({ switchMode: mode.value })}/><div><strong>{mode.title}</strong><p>{mode.text}</p></div></label>)}</div>
     {dirty && vm.switchMode === 'block' && <p className="inline-warning">Há arquivos sem commit. Faça o commit ou escolha outra opção acima.</p>}</>}
     <div className="switch-footer">
       <div className="switch-side">
@@ -266,7 +265,6 @@ function Switch({ c, vm }: Props) {
         {c.usePman && <div className="switch-pman"><p className="branch-note clamp" title={current}>Ramo atual = <strong>{current || '—'}</strong></p><button onClick={c.runPman}>Executar pman no ramo atual</button></div>}
       </div>
       <div className="switch-main">
-        <p className="branch-note clamp" title={switchLabel}>Trocar para ramo = <strong>{switchLabel}</strong></p>
         {vm.dynamicBranches ? <button className="primary wide" disabled={!rowsReady || switching && blocked || !!vm.status?.operation} onClick={() => switchRow === null ? noSwitchDialog.current?.showModal() : c.createBranches()}>{`Criar ${filledRows} ${filledRows === 1 ? 'ramo' : 'ramos'}${switchRow !== null ? ' e trocar' : ''} →`}</button>
           : creating ? <button className="primary wide" disabled={!validName || !base || blocked} onClick={c.createBranch}>Criar ramo e trocar →</button> : <button className="primary wide" disabled={!target || blocked} onClick={c.switchBranch}>{c.installOnSwitch ? 'Trocar ramo e instalar →' : 'Trocar ramo →'}</button>}
         {c.usePman && <label className="manual-check"><input type="checkbox" checked={vm.installOnSwitch} onChange={e => c.set({ installOnSwitch: e.target.checked })}/>Executar pman ao trocar ramo</label>}

@@ -49,8 +49,8 @@ test('Electron: projetos, consulta Git real, histórico, validações e fronteir
   await expect(page.getByRole('button', { name: 'Criar ramo e trocar →' })).toBeEnabled();
   await page.getByLabel('Ramo', { exact: true }).fill('dev');
   await expect(page.getByRole('button', { name: 'Trocar ramo →', exact: true })).toBeVisible(); await expect(page.getByRole('button', { name: /Executar pman/ })).toHaveCount(0); await expect(page.getByLabel('A partir de')).toHaveCount(0);
-  await page.getByLabel('Criação dinâmica de ramos').check();
-  await expect(page.getByLabel(/^Nome do ramo \d$/)).toHaveCount(4); await expect(page.getByText(/desmarque “Criação dinâmica de ramos”/)).toBeVisible();
+  await page.getByLabel('Criar vários ramos de uma vez').check();
+  await expect(page.getByLabel(/^Nome do ramo \d$/)).toHaveCount(4); await expect(page.getByText(/desmarque “Criar vários ramos de uma vez”/)).toBeVisible();
   await page.getByLabel('Nome do ramo 1').fill('lote/um');
   // Apagar tudo esvazia o campo (nome e "a partir de" da linha 1, sem voltar ao ramo atual sozinho).
   await page.getByLabel('A partir de (1)').fill('main'); await page.getByLabel('A partir de (1)').fill('');
@@ -60,7 +60,7 @@ test('Electron: projetos, consulta Git real, histórico, validações e fronteir
   await page.getByLabel('Nome do ramo 2').fill('lote/dois'); await page.getByLabel('A partir de (2)').fill('lote/um');
   await expect(page.getByRole('button', { name: 'Criar 2 ramos e trocar →' })).toBeEnabled();
   await page.getByLabel('Nome do ramo 2').fill('dev'); await expect(page.getByText('Esse ramo já existe.')).toBeVisible();
-  await page.getByLabel('Criação dinâmica de ramos').uncheck(); await expect(page.getByLabel('Ramo', { exact: true })).toBeVisible();
+  await page.getByLabel('Criar vários ramos de uma vez').uncheck(); await expect(page.getByLabel('Ramo', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '⚙ Configurações' }).click();
   const usePman = page.getByLabel('Usa pman'); await expect(usePman).not.toBeChecked(); await usePman.check();
   await expect.poll(async () => JSON.parse(await readFile(path.join(data, 'settings.json'), 'utf8')).usePman).toBe(true);

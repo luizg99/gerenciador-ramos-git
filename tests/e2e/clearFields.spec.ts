@@ -28,9 +28,9 @@ test('campos de ramo: apagar tudo esvazia o campo em todas as telas', async () =
   await page.getByLabel('Ramo', { exact: true }).fill('feature/nova-tela');
   await clears(page, 'A partir de');
   await page.getByLabel('Ramo', { exact: true }).fill('');
-  await page.getByLabel('Criação dinâmica de ramos').check();
+  await page.getByLabel('Criar vários ramos de uma vez').check();
   for (const index of [1, 2, 3, 4]) { await clears(page, `Nome do ramo ${index}`); await clears(page, `A partir de (${index})`); }
-  await page.getByLabel('Criação dinâmica de ramos').uncheck();
+  await page.getByLabel('Criar vários ramos de uma vez').uncheck();
 
   // Histórico: campo vazio lê o ramo atual (sem erro) e continua vazio.
   await page.getByRole('button', { name: 'Histórico', exact: true }).click();
