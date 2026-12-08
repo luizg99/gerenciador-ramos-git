@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAllowedJiraPath, isAllowedJiraXmlPath, isImpeded, JIRA_FLAG_PATH, looksLikeJiraXml, parsePrLinks } from '../src/models/jira';
+import { isAllowedJiraPath, isAllowedJiraXmlPath, isImpeded, JIRA_FLAG_PATH, looksLikeJiraXml, parsePrLinks, prChatMessage } from '../src/models/jira';
 
 describe('links dos PRs colados no Jira', () => {
   it('extrai ramos e links sem repetir saudação, issue e títulos', () => {
@@ -41,5 +41,24 @@ describe('exportação XML da issue', () => {
     expect(isAllowedJiraXmlPath('/si/jira.issueviews:issue-xml/ABC-12/ABC-12.xml')).toBe(true);
     expect(isAllowedJiraXmlPath('/si/jira.issueviews:issue-xml/ABC-12/../ABC-12.xml')).toBe(false);
     expect(isAllowedJiraXmlPath('/secure/Other.jspa')).toBe(false);
+  });
+});
+
+describe('texto dos PRs copiado ao encerrar o fluxo do Jira', () => {
+  it('mantém a formatação do chat: link da issue e de cada PR no formato <url|rótulo>', () => {
+    const base = 'https://totvstfs.visualstudio.com/Linha-Winthor/_git/VD03-PCSIS302/pullrequest/';
+    const links = [`support/38.0: ${base}928295`, `main: ${base}928296`, `develop: ${base}928297`];
+    expect(prChatMessage('DDVENDAS-65100', links, new Date(2026, 11, 8, 14))).toBe([
+      'Boa tarde, tarefa finalizada, disponível para revisão.',
+      'Issue do Jira:\n<https://jiraproducao.totvs.com.br/browse/DDVENDAS-65100|DDVENDAS-65100>',
+      'PRs:',
+      `support/38.0: <${base}928295|VD03-PCSIS302/pullrequest/928295>`,
+      `main: <${base}928296|VD03-PCSIS302/pullrequest/928296>`,
+      `develop: <${base}928297|VD03-PCSIS302/pullrequest/928297>`
+    ].join('\n\n'));
+  });
+  it('PR sem ramo informado vira só o link formatado, e não repete links', () => {
+    const url = 'https://dev.azure.com/team/project/_git/repo/pullrequest/123';
+    expect(prChatMessage('DDVENDAS-1', [url, url], new Date(2026, 11, 8, 9)).split('\n\n').slice(3)).toEqual([`<${url}|repo/pullrequest/123>`]);
   });
 });

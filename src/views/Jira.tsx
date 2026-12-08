@@ -1,11 +1,10 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { JiraBounds, JiraBrowserState, JiraCurrentUser, JiraFieldMeta, JiraIssue, JiraMethod, JiraTransition, JiraWorklog } from '../models/jira';
-import { greeting } from '../models/reviewMessage';
 import { RichPaste } from './RichPaste';
 import { cachedBoard, fetchMyBoard, type MyBoard } from './jiraMine';
 import { normalizeText } from '../models/jiraReport';
 import type { HomeCard } from '../models/jiraHome';
-import { JIRA_BASE, JIRA_FLAG_PATH, isImpeded, parseJiraKey, parsePrLinks, originalEstimateSeconds, ownEstimateSeconds } from '../models/jira';
+import { JIRA_BASE, JIRA_FLAG_PATH, isImpeded, parseJiraKey, parsePrLinks, prChatMessage, originalEstimateSeconds, ownEstimateSeconds } from '../models/jira';
 
 type Role = '' | 'coding' | 'support';
 type Meta = { fields?: Record<string, JiraFieldMeta> };
@@ -503,7 +502,7 @@ function JiraForm({ active, clear, openSettings }: { active: boolean; clear: () 
     if (!main) throw new Error('Carregue a tarefa Jira antes de copiar os PRs.');
     const links = coding.flatMap(issue => parsePrLinks(prs[issue.key]));
     if (!links.length) throw new Error('Não há links de PR informados para copiar.');
-    const message = [`${greeting()}, tarefa finalizada, disponível para revisão.`, `Issue do Jira:\n<${JIRA_BASE}/browse/${main.key}|${main.key}>`, 'PRs:', ...new Set(links)].join('\n\n');
+    const message = prChatMessage(main.key, links);
     await window.gitManager.copyText(message);
     setNotice('Texto dos PRs copiado. Já pode colar no chat.');
   });
@@ -536,8 +535,9 @@ function JiraForm({ active, clear, openSettings }: { active: boolean; clear: () 
   return <>
   {!viaToken && openSettings && <p className="jira-token-note" role="note">Com o token do Jira você não precisa fazer login no painel ao lado. <button type="button" className="quiet" onClick={() => { openSettings(); focusTokenField(); }}>Configurar token</button></p>}
   <section className={`jira-layout ${expanded || viaToken ? 'expanded' : ''}`}>
-    {!expanded && <section className="card jira-workflow">
-      <div className="card-heading"><div><h2>Encerrar tarefa</h2></div><button className="quiet" onClick={() => setExpanded(true)}>Ampliar Jira</button></div>
+    {/* Com token não há painel do Jira para ampliar: o formulário fica sempre visível. */}
+    {(!expanded || viaToken) && <section className="card jira-workflow">
+      <div className="card-heading"><div><h2>Encerrar tarefa</h2></div>{!viaToken && <button className="quiet" onClick={() => setExpanded(true)}>Ampliar Jira</button>}</div>
       <div className="jira-workflow-scroll">
         <label className="jira-search-label" htmlFor="jira-issue-key">Tarefa principal</label>
         <div className="jira-toolbar jira-search"><input id="jira-issue-key" aria-label="Chave da tarefa principal" placeholder="Ex.: DDVENDAS-61611 ou link da tarefa" value={key} onChange={e => setKey(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void loadIssue(); }}/><button className="primary" disabled={busy || !key.trim()} onClick={() => void loadIssue()}>{busy ? 'Aguarde…' : 'Carregar tarefa'}</button><button className="quiet" disabled={busy} onClick={clear}>Limpar tarefa...</button></div>

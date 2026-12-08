@@ -199,7 +199,7 @@ test('Jira: cabeçalho, status, responsável, cópia de PR e ações de LogTime'
   await expect(page.getByPlaceholder('Duração (ex.: 1h 30m)')).toHaveCount(2);
   await page.getByRole('button', { name: 'Remover LogTime novo DDVENDAS-70002 2' }).click();
   await expect(page.getByPlaceholder('Duração (ex.: 1h 30m)')).toHaveCount(1);
-  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toContain('PRs:\n\nmain: https://dev.azure.com/equipe/projeto/_git/repo/pullrequest/123');
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toContain('PRs:\n\nmain: <https://dev.azure.com/equipe/projeto/_git/repo/pullrequest/123|repo/pullrequest/123>');
   await page.getByRole('button', { name: 'Limpar tarefa...' }).click();
   await expect(page.getByLabel('Chave da tarefa principal')).toHaveValue('');
   await expect(page.getByLabel(/Notes do Gem Dev/)).toHaveCount(0);

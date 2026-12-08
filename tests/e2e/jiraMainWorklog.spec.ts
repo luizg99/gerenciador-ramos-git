@@ -110,6 +110,8 @@ test('Jira: revisar e encerrar abre uma janela neutra e, ao confirmar, mostra o 
   await expect(dialog).toBeVisible();
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(dialog).toContainText('Fechar principal');
+  // Ao revisar, copia o texto dos PRs no formato do chat (<url|rótulo>), igual ao da aba de PR.
+  await expect.poll(async () => app!.evaluate(({ clipboard }) => clipboard.readText())).toContain('PRs:\n\n<https://dev.azure.com/equipe/projeto/_git/repo/pullrequest/1|repo/pullrequest/1>');
   await dialog.getByRole('button', { name: 'Voltar para revisar' }).click();
   await expect(dialog).toBeHidden();
 
@@ -147,4 +149,19 @@ test('Jira: estimativa na tarefa principal aparece em Avisos e ajustes com o bot
   await expect(warning).toContainText('Nenhum ajuste necessário');
   expect(await app!.evaluate(() => (globalThis as any).fixture.mainPuts)).toEqual([{ fields: { timetracking: { originalEstimate: '0m' } } }]);
   await expect(page.getByLabel('Pendências para revisar')).not.toContainText('Remova a estimativa');
+});
+
+test('Jira com token: não há painel do Jira para ampliar, então o formulário nunca some', async () => {
+  const data = await tempDirectory('jira-token-');
+  await mkdir(data, { recursive: true });
+  await writeFile(path.join(data, 'settings.json'), JSON.stringify({ roots: [], useJira: true }));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => typeof value === 'string' && key !== 'ELECTRON_RUN_AS_NODE')) as Record<string, string>;
+  app = await electron.launch({ args: [path.resolve('.')], env: { ...env, RAMOS_TEST_DATA: data } });
+  await app.evaluate(({ ipcMain }) => { ipcMain.removeHandler('jira:tokenStatus'); ipcMain.handle('jira:tokenStatus', () => ({ ok: true, value: 'ok' })); });
+  const page = await app.firstWindow();
+  await page.getByRole('button', { name: 'Jira', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Encerrar tarefa' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Jira da equipe' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Ampliar Jira' })).toHaveCount(0);
+  await expect(page.getByLabel('Chave da tarefa principal')).toBeVisible();
 });

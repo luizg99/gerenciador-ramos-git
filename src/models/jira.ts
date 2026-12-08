@@ -1,3 +1,4 @@
+import { greeting, prLabel } from './reviewMessage';
 export const JIRA_BASE = 'https://jiraproducao.totvs.com.br';
 export const JIRA_HOME_URL = `${JIRA_BASE}/secure/Dashboard.jspa`;
 // Único endpoint fora de /rest/api/2/ que o app usa: é o que o Jira usa para marcar/desmarcar o impedimento (Flagged).
@@ -66,6 +67,16 @@ export function parsePrLinks(value = ''): string[] {
   }
   return [...links.values()];
 }
-export const originalEstimateSeconds = (issue: JiraIssue) => issue.fields.timeoriginalestimate ?? issue.fields.timetracking?.originalEstimateSeconds ?? issue.fields.aggregatetimeoriginalestimate ?? 0;
+// Texto copiado ao encerrar o fluxo: mesmo formato do chat usado na aba de PR (<url|rótulo>, que o Google Chat mostra como link).
+// links vem de parsePrLinks: "ramo: url" ou só a url.
+export function prChatMessage(issueKey: string, links: string[], date = new Date()): string {
+  const prs = [...new Set(links)].map(link => {
+    const match = /^(.*?):\s*(https?:\/\/\S+)$/.exec(link);
+    const url = match ? match[2] : link;
+    return `${match ? `${match[1].trim()}: ` : ''}<${url}|${prLabel(url)}>`;
+  });
+  return [`${greeting(date)}, tarefa finalizada, disponível para revisão.`, `Issue do Jira:\n<${JIRA_BASE}/browse/${issueKey}|${issueKey}>`, 'PRs:', ...prs].join('\n\n');
+}
+export const originalEstimateSeconds =(issue: JiraIssue) => issue.fields.timeoriginalestimate ?? issue.fields.timetracking?.originalEstimateSeconds ?? issue.fields.aggregatetimeoriginalestimate ?? 0;
 // Estimativa digitada na própria tarefa, sem a soma das subtarefas que o Jira devolve em aggregatetimeoriginalestimate.
 export const ownEstimateSeconds = (issue: JiraIssue) => issue.fields.timeoriginalestimate ?? issue.fields.timetracking?.originalEstimateSeconds ?? 0;
