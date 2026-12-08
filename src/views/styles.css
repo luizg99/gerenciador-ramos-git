@@ -66,10 +66,8 @@ nav b{margin-left:auto;font-size:11px;font-weight:600;border-radius:10px;backgro
 .gemini-section{font-size:13px;margin:24px 0 12px;color:var(--accent)}
 .gemini-field{display:block;margin-bottom:16px}
 .gemini-field>span{display:block;font-size:12px;line-height:1.5;margin-bottom:6px}
-.gemini-field small{color:var(--amber);font-size:10px;margin-left:6px}
 .gemini-field textarea{border-left:3px solid var(--amber);background:var(--warning-bg)}
 .gemini-field.filled textarea{border-left-color:var(--green);background:var(--bg)}
-.gemini-field.filled small{color:var(--green)}
 .gemini-field textarea::placeholder{color:var(--muted)}
 .gemini-preview{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 Consolas,monospace}
 .gemini-browser-status{padding:0 12px;margin:0 0 10px;font-size:12px;color:var(--muted)}
@@ -544,14 +542,12 @@ a:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-off
 .gemini-section-nav button:hover{color:var(--accent);background:var(--accent-soft)}
 .gemini-section-nav button>span,.gemini-section>span{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--accent-soft);color:var(--accent);font-size:11px;flex-shrink:0}
 .gemini-form-scroll{padding:16px 20px;scrollbar-gutter:stable;scroll-padding:16px}
-.gemini-draft-hint{padding-bottom:16px;border-bottom:1px solid var(--line)}
 .gemini-field-section{scroll-margin-top:16px}
 .gemini-field-section+.gemini-field-section{border-top:1px solid var(--line);margin-top:24px}
 .gemini-section{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--text);margin:20px 0 8px}
 .gemini-field-section>.hint{margin-bottom:18px}
 .gemini-field{margin-bottom:18px}
 .gemini-field>span{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-weight:500}
-.gemini-field small{flex-shrink:0;font-weight:400}
 .gemini-field textarea{font-size:12px;line-height:1.6;padding:10px 12px}
 .gemini-preview{background:var(--bg);padding:16px;border:1px solid var(--line);border-radius:8px;line-height:1.8}
 .gemini-preview-title{font-size:13px;margin:20px 0 10px}
@@ -875,7 +871,6 @@ dialog{border:0}
 .jira-issue small{margin-left:6px}
 .card-actions{margin-top:24px}
 .gemini-field textarea,.gemini-field.filled textarea{border-left:1px solid var(--line-strong);background:var(--bg)}
-.gemini-field.filled small{color:var(--green)}
 .gemini-section-nav button{border-radius:12px}
 .report-filters h2,.report .card h2{color:var(--text);font-size:17px}
 .report-chips button.selected{background:var(--accent-soft);color:var(--selected);box-shadow:inset 0 0 0 1.5px var(--primary)}

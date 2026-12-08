@@ -82,26 +82,25 @@ export function Gemini() {
   };
   return <section className="gemini-workspace">
     <div className="gemini-toolbar">
-      <button className="primary" aria-busy={generating} disabled={generating || filled === 0 || prompt.length > 200000} onClick={() => action(() => window.gitManager.geminiGenerate(prompt))}>{generating && <span className="spinner" aria-hidden="true"/>}Gerar Gem</button>
+      <button className="primary" aria-busy={generating} disabled={generating || filled === 0 || prompt.length > 200000} onClick={() => action(() => window.gitManager.geminiGenerate(prompt))}>{generating && <span className="spinner" aria-hidden="true"/>}Enviar ao Gemini</button>
       <button disabled={working} onClick={() => action(async () => { await window.gitManager.geminiCopy(prompt, false); setNotice('Texto copiado.'); })}>Copiar texto</button>
-      <button disabled={working} onClick={() => action(async () => { await window.gitManager.geminiCopy(prompt, true); setNotice('Texto copiado. No navegador, cole na nova conversa do Gem e envie.'); })}>Abrir no navegador e copiar texto</button>
+      <button disabled={working} onClick={() => action(async () => { await window.gitManager.geminiCopy(prompt, true); setNotice('Texto copiado. No navegador, cole na nova conversa do Gem e envie.'); })}>Copiar e abrir no navegador</button>
       <div className="gemini-progress"><span>{filled} de {documentationFields.length} campos preenchidos</span><progress aria-label="Campos preenchidos" max={documentationFields.length} value={filled}/></div>
     </div>
-    <p className="gemini-help">Preencha os campos destacados. Gerar Gem abre uma nova conversa e envia o questionário. Se o login da empresa bloquear o acesso integrado, use o navegador externo.</p>
+    <p className="gemini-help">Se o login da empresa bloquear o painel ao lado, use Copiar e abrir no navegador.</p>
     {prompt.length > 200000 && <p className="alert error" role="alert">O texto ultrapassa o limite de 200.000 caracteres. Reduza o conteúdo antes de gerar.</p>}
     {(error || notice) && <p className={`alert ${error ? 'error' : 'success'}`} role={error ? 'alert' : 'status'}>{error || notice}</p>}
     <div className={`gemini-layout ${expanded ? 'expanded' : ''}`}>
       {!expanded && <section className="card gemini-document">
-        <div className="card-heading"><div><span className="step-label">PREPARAR · REVISAR · GERAR</span><h2>Documentação da entrega</h2></div><div className="gemini-heading-actions"><button className="quiet gemini-clear" title="Limpar campos" aria-label="Limpar todos os campos" disabled={!filled || generating} onClick={clearDraft}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-.9 14H5L4 6m5 4v6m6-6v6"/></svg></button><button className="quiet" aria-pressed={preview} onClick={() => setPreview(!preview)}>{preview ? 'Editar campos' : 'Ver texto completo'}</button></div></div>
+        <div className="card-heading"><div><h2>Documentação da entrega</h2></div><div className="gemini-heading-actions"><button className="quiet gemini-clear" title="Limpar campos" aria-label="Limpar todos os campos" disabled={!filled || generating} onClick={clearDraft}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-.9 14H5L4 6m5 4v6m6-6v6"/></svg></button><button className="quiet" aria-pressed={preview} onClick={() => setPreview(!preview)}>{preview ? 'Editar campos' : 'Ver texto completo'}</button></div></div>
         <div className="gemini-section-nav" role="group" aria-label="Seções da documentação">{sections.map((section, index) => <button key={section.title} onClick={() => { setPreview(false); setSectionTarget(index); }}><span>{index + 1}</span>{section.title}</button>)}</div>
         <div className="gemini-form-scroll" ref={formScroll}>
-          <p className="hint gemini-draft-hint">O rascunho é mantido durante esta sessão. Os exemplos são orientações; campos vazios serão enviados como “Não informado”.</p>
           {preview ? <><h3 className="gemini-preview-title">Texto que será enviado ao Gem Dev</h3><pre className="gemini-preview">{prompt}</pre></> : sectionNames.map((name, index) => <section className="gemini-field-section" id={`gemini-section-${index}`} aria-labelledby={`gemini-section-title-${index}`} key={name}>
             <h3 id={`gemini-section-title-${index}`} className="gemini-section"><span>{index + 1}</span>{sections[index].title}</h3>
             <p className="hint">{sections[index].description}</p>
             {documentationFields.filter(field => field.section === name).map(field =>
             <label key={field.key} className={`gemini-field ${draft[field.key]?.trim() ? 'filled' : ''}`}>
-              <span>{field.label} <small>{draft[field.key]?.trim() ? 'Preenchido' : 'Preencher'}</small></span>
+              <span>{field.label}</span>
               <textarea rows={'large' in field ? 5 : 2} maxLength={field.key === 'issue' ? 120000 : 6000} placeholder={field.example} value={draft[field.key] ?? ''} onChange={e => setDraft(current => ({ ...current, [field.key]: e.target.value }))}/>
             </label>
             )}
