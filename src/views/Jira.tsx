@@ -10,6 +10,7 @@ import { JIRA_BASE, JIRA_FLAG_PATH, isImpeded, parseJiraKey, parsePrLinks, origi
 type Role = '' | 'coding' | 'support';
 type Meta = { fields?: Record<string, JiraFieldMeta> };
 type CreateMeta = { projects?: { key: string; issuetypes?: { id: string; name: string; subtask?: boolean; fields?: Record<string, JiraFieldMeta> }[] }[] };
+type CloseStep = { id: string; label: string; state: 'pending' | 'running' | 'done' | 'error' };
 type WorklogDraft = { id: string; timeSpent: string; started: string; comment: string };
 const createWorklogDraft = (): WorklogDraft => ({ id: crypto.randomUUID(), timeSpent: '', started: new Date().toISOString(), comment: '' });
 const toArray = <T,>(value: unknown): T[] => Array.isArray(value) ? value as T[] : [];
@@ -85,6 +86,17 @@ function JiraForm({ active, clear, openSettings }: { active: boolean; clear: () 
   const [notice, setNotice] = useState('');
   const [log, setLog] = useState<string[]>([]);
   const [confirm, setConfirm] = useState(false);
+  const [steps, setSteps] = useState<CloseStep[]>([]);
+  const closeDialog = useRef<HTMLDialogElement>(null);
+  const closeDialogOpen = confirm || steps.length > 0;
+  useEffect(() => {
+    const dialog = closeDialog.current;
+    if (!dialog) return;
+    if (closeDialogOpen && !dialog.open) dialog.showModal();
+    if (!closeDialogOpen && dialog.open) dialog.close();
+  }, [closeDialogOpen]);
+  // Para qual subtarefa mover cada LogTime lançado por engano na tarefa principal.
+  const [moveTargets, setMoveTargets] = useState<Record<string, string>>({});
   const [browserState, setBrowserState] = useState<JiraBrowserState>({ phase: 'loading', message: 'Abrindo Jira…' });
   const [expanded, setExpanded] = useState(false);
   // Com token do Jira nas Configurações o app não precisa do login: o painel do site some e o fluxo ocupa a tela toda.
@@ -174,7 +186,7 @@ function JiraForm({ active, clear, openSettings }: { active: boolean; clear: () 
     setCodingSummaries(Object.fromEntries(codingTasks.map(issue => [issue.key, issue.fields.summary])));
     const nextRoles: Record<string, Role> = Object.fromEntries(codingTasks.map(issue => [issue.key, 'coding']));
     setExpandedCoding(Object.fromEntries(codingTasks.map(issue => [issue.key, true])));
-    setRoles(supportMain ? {} : nextRoles); setNewWorklogs({}); setWorklogs({}); setTransitions({}); setEditMeta({}); setCloseTargets({}); setCancelTargets({}); setLog([]); setConfirm(false);
+    setRoles(supportMain ? {} : nextRoles); setNewWorklogs({}); setWorklogs({}); setTransitions({}); setEditMeta({}); setCloseTargets({}); setCancelTargets({}); setLog([]); setConfirm(false); setSteps([]);
     const workflowIssues = supportMain ? supportSubtasks : codingTasks;
     const editable = await Promise.all([loaded, ...workflowIssues].map(async issue => {
       const [meta, transitionResult, worklogResult] = await Promise.allSettled([
@@ -256,6 +268,24 @@ function JiraForm({ active, clear, openSettings }: { active: boolean; clear: () 
     setNewWorklogs(current => ({ ...current, [issue.key]: (current[issue.key] ?? []).filter(item => item.id !== draft.id) }));
     updateLog(`LogTime lançado em ${issue.key}.`);
   });
+  // Move um LogTime da principal para uma subtarefa: lança na subtarefa com a mesma duração, data e comentário e só depois exclui da principal.
+  const moveWorklog = (from: JiraIssue, entry: JiraWorklog, targetKey: string) => action(async () => {
+    if (!related.some(issue => issue.key === targetKey)) throw new Error('Escolha para qual subtarefa mover o LogTime.');
+    const latest = toArray<JiraWorklog>((await request<{ worklogs?: JiraWorklog[] }>(`${issuePath(from.key)}/worklog?maxResults=1000`)).worklogs);
+    if (!latest.some(item => item.id === entry.id)) {
+      setWorklogs(current => ({ ...current, [from.key]: latest }));
+      updateLog(`LogTime ${entry.id} já não estava em ${from.key}.`);
+      return;
+    }
+    await request(issuePath(targetKey, '/worklog'), 'POST', { timeSpent: entry.timeSpent, started: asDateTime(entry.started), comment: entry.comment ?? '' });
+    try { await request(issuePath(from.key, `/worklog/${encodeURIComponent(entry.id)}`), 'DELETE'); }
+    catch (e) { throw new Error(`O LogTime foi lançado em ${targetKey}, mas não consegui excluí-lo de ${from.key}: ${(e as Error).message} Exclua-o da principal para não contar as horas duas vezes.`); }
+    finally {
+      const [source, target] = await Promise.all([from.key, targetKey].map(async key => toArray<JiraWorklog>((await request<{ worklogs?: JiraWorklog[] }>(`${issuePath(key)}/worklog?maxResults=1000`)).worklogs)));
+      setWorklogs(current => ({ ...current, [from.key]: source, [targetKey]: target }));
+    }
+    updateLog(`LogTime ${entry.timeSpent} movido de ${from.key} para ${targetKey}.`);
+  });
   const editWorklog = (issue: JiraIssue, entry: JiraWorklog) => action(async () => {
     const draft = drafts[`${issue.key}:${entry.id}`] ?? { timeSpent: entry.timeSpent, started: entry.started, comment: entry.comment ?? '' };
     if (!draft.timeSpent.trim() || !draft.started) throw new Error('Informe a duração e a data do LogTime.');
@@ -291,6 +321,7 @@ function JiraForm({ active, clear, openSettings }: { active: boolean; clear: () 
   const blockers = main ? [
     ...(!isInDevelopment ? [`A tarefa principal deve estar ${expectedStatus}.`] : []),
     ...(!supportMain && !assigned.length ? ['Nenhuma subtarefa de codificação ativa encontrada.'] : []),
+    ...(!supportMain && worklogs[main.key]?.length ? [`Exclua ou mova os LogTimes lançados em ${main.key}: as horas ficam nas subtarefas de codificação.`] : []),
     ...(mainOwnEstimate > 0 ? [`Remova a estimativa de ${main.key} (${mainOwnEstimate / 3600}h): a tarefa principal deve somar as horas das subtarefas de codificação.`] : []),
     ...estimatedIssues.filter(issue => originalEstimateSeconds(issue) <= 0 && !(Number.isFinite(Number(estimates[issue.key])) && Number(estimates[issue.key]) > 0)).map(issue => `Informe a estimativa de horas de ${issue.key}.`),
     ...(!aiText.trim() ? ['Preencha o texto da IA para o comentário.'] : []),
@@ -309,6 +340,24 @@ function JiraForm({ active, clear, openSettings }: { active: boolean; clear: () 
     ...(coding.length ? createFieldsForReview.filter(([id, field]) => field.required && !reviewExtra[id]).map(([, field]) => `Preencha ${field.name} na tarefa Code Review.`) : [])
   ] : [];
   const finalReady = !!main && blockers.length === 0;
+  // "Avisos e ajustes": o que está errado na tarefa principal e precisa ser corrigido (cada linha com a sua ação).
+  const mainWrongWorklogs = main && !supportMain ? worklogs[main.key] ?? [] : [];
+  const adjustments = !!main && (!isInDevelopment || mainOwnEstimate > 0 || mainWrongWorklogs.length > 0);
+  // Cada passo do formulário fica com o check verde quando o que ele pede está completo.
+  const estimateFilled = (issue: JiraIssue) => originalEstimateSeconds(issue) > 0 || Number(estimates[issue.key]) > 0;
+  const stepHoursOk = !!main && mainOwnEstimate <= 0 && !mainWrongWorklogs.length && estimatedIssues.every(estimateFilled)
+    && coding.every(issue => !!worklogs[issue.key]?.length) && support.every(issue => !!worklogs[issue.key]?.length) && (!supportMain || !!worklogs[main.key]?.length);
+  const stepTextsOk = !!aiText.trim() && (!coding.length || (!!notes.trim() && coding.every(issue => !!(codingSummaries[issue.key] ?? issue.fields.summary)?.trim())));
+  const stepReviewOk = !!codeReviewType && createFieldsForReview.every(([id, field]) => !field.required || !!reviewExtra[id]) && coding.every(issue => parsePrLinks(prs[issue.key]).length > 0);
+  const stepCloseOk = !!main && !!closeTargets[main.key];
+  const removeMainEstimate = () => action(async () => {
+    if (!main) return;
+    await request(issuePath(main.key), 'PUT', { fields: { timetracking: { originalEstimate: '0m' } } });
+    const fresh = await request<JiraIssue>(`${issuePath(main.key)}?fields=timeoriginalestimate,timetracking`);
+    if (ownEstimateSeconds(fresh) > 0) throw new Error(`O Jira não retirou a estimativa de ${main.key}. Retire direto no Jira e carregue de novo.`);
+    setMain(current => current && { ...current, fields: { ...current.fields, timeoriginalestimate: fresh.fields.timeoriginalestimate ?? 0, timetracking: fresh.fields.timetracking } });
+    updateLog(`${main.key}: estimativa própria retirada.`);
+  });
   const transition = async (issue: JiraIssue) => {
     const selected = roles[issue.key] === 'coding'
       ? closedTransition(issue)
@@ -334,62 +383,85 @@ function JiraForm({ active, clear, openSettings }: { active: boolean; clear: () 
     await request(issuePath(issueKey, '/comment'), 'POST', { body });
     updateLog(`${issueKey}: comentário incluído.`);
   };
+  // Encerramento em etapas: a janela de confirmação mostra cada uma (pendente, em andamento, concluída com o check ou com erro).
   const execute = () => action(async () => {
-    if (!main || normalizeStatus(main.fields.status?.name) !== expectedStatus) throw new Error(`O fluxo só pode ser executado quando a tarefa principal estiver ${expectedStatus}.`);
-    if (coding.length) {
-      const [freshUser, ...freshIssues] = await Promise.all([
-        request<JiraCurrentUser>('/rest/api/2/myself'),
-        ...coding.map(issue => request<JiraIssue>(`${issuePath(issue.key)}?fields=status,assignee`))
-      ]);
-      setCurrentUser(freshUser);
-      setRelated(current => current.map(issue => {
-        const fresh = freshIssues.find(item => item.key === issue.key);
-        return fresh ? { ...issue, fields: { ...issue.fields, status: fresh.fields.status, assignee: fresh.fields.assignee } } : issue;
-      }));
-      const invalid = freshIssues.filter(issue => normalizeStatus(issue.fields.status?.name) !== 'EM ANDAMENTO' || !assigneeIsCurrentUser(issue, freshUser));
-      if (invalid.length) throw new Error(`Fechamento bloqueado. Cada tarefa de codificação precisa estar EM ANDAMENTO e atribuída ao usuário Jira logado (${freshUser.displayName ?? freshUser.name ?? freshUser.key ?? 'usuário atual'}): ${invalid.map(issue => `${issue.key} [${issue.fields.status?.name ?? 'sem status'}; ${issue.fields.assignee?.displayName ?? 'sem responsável'}]`).join(', ')}.`);
-      const withoutClosedTransition = coding.filter(issue => !closedTransition(issue));
-      if (withoutClosedTransition.length) throw new Error(`Não foi encontrada uma transição para Closed em: ${withoutClosedTransition.map(issue => issue.key).join(', ')}.`);
-    }
-    if (!finalReady) throw new Error('Preencha as informações obrigatórias, confira LogTime, responsável pelos PRs e transições.');
-    if (!window.confirm(`Executar o encerramento das tarefas Jira?\n\nCodificação: ${coding.map(i => i.key).join(', ') || 'nenhuma'}\nApoio: ${support.map(i => i.key).join(', ') || 'nenhum'}\nPrincipal: ${main!.key}\n\nO fluxo pode gravar comentários, editar descrições e causa da ocorrência, criar a tarefa Code Review e fechar as tarefas.`)) return;
-    setLog([]);
-    if (!supportMain) {
-      const freshMain = await request<JiraIssue>(`${issuePath(main!.key)}?fields=timeoriginalestimate,timetracking`);
-      if (ownEstimateSeconds(freshMain) > 0) throw new Error(`Remova a estimativa de horas de ${main!.key}: a tarefa principal deve somar as horas das subtarefas de codificação.`);
-    }
-    const freshEstimates = await Promise.all(estimatedIssues.map(issue => request<JiraIssue>(`${issuePath(issue.key)}?fields=timeoriginalestimate,aggregatetimeoriginalestimate,timetracking`)));
-    for (const issue of freshEstimates) {
-      if (originalEstimateSeconds(issue) > 0) continue;
-      const hours = Number(estimates[issue.key]);
-      if (!Number.isFinite(hours) || hours <= 0) throw new Error(`Informe a estimativa de horas de ${issue.key}.`);
-    }
-    for (const issue of freshEstimates) {
-      let seconds = originalEstimateSeconds(issue);
-      if (seconds <= 0) {
-        seconds = Math.max(60, Math.round(Number(estimates[issue.key]) * 60) * 60);
-        await request(issuePath(issue.key), 'PUT', { fields: { timetracking: { originalEstimate: `${seconds / 60}m` } } });
-        updateLog(`${issue.key}: estimativa original preenchida.`);
+    if (!main) return;
+    const plan: CloseStep[] = [
+      { id: 'check', label: 'Conferir status, responsáveis e estimativas', state: 'pending' },
+      ...coding.flatMap(issue => [
+        { id: `desc-${issue.key}`, label: `Atualizar resumo e descrição de ${issue.key}`, state: 'pending' as const },
+        { id: `comment-${issue.key}`, label: `Comentário em ${issue.key}`, state: 'pending' as const }
+      ]),
+      { id: 'comment-main', label: `Comentário em ${main.key}`, state: 'pending' },
+      { id: 'cause', label: cause.trim() && causeField ? `Causa da ocorrência em ${main.key}` : 'Causa da ocorrência não informada: nada a alterar', state: 'pending' },
+      ...coding.map(issue => ({ id: `close-${issue.key}`, label: `Fechar ${issue.key}`, state: 'pending' as const })),
+      ...(coding.length ? [{ id: 'review', label: 'Criar a tarefa de Code Review', state: 'pending' as const }] : []),
+      { id: 'close-main', label: `Encerrar ${main.key}`, state: 'pending' }
+    ];
+    setSteps(plan); setLog([]);
+    const step = async (id: string, work: () => Promise<void>) => {
+      const mark = (state: CloseStep['state']) => setSteps(current => current.map(item => item.id === id ? { ...item, state } : item));
+      mark('running');
+      try { await work(); mark('done'); } catch (e) { mark('error'); throw e; }
+    };
+    await step('check', async () => {
+      if (normalizeStatus(main!.fields.status?.name) !== expectedStatus) throw new Error(`O fluxo só pode ser executado quando a tarefa principal estiver ${expectedStatus}.`);
+      if (coding.length) {
+        const [freshUser, ...freshIssues] = await Promise.all([
+          request<JiraCurrentUser>('/rest/api/2/myself'),
+          ...coding.map(issue => request<JiraIssue>(`${issuePath(issue.key)}?fields=status,assignee`))
+        ]);
+        setCurrentUser(freshUser);
+        setRelated(current => current.map(issue => {
+          const fresh = freshIssues.find(item => item.key === issue.key);
+          return fresh ? { ...issue, fields: { ...issue.fields, status: fresh.fields.status, assignee: fresh.fields.assignee } } : issue;
+        }));
+        const invalid = freshIssues.filter(issue => normalizeStatus(issue.fields.status?.name) !== 'EM ANDAMENTO' || !assigneeIsCurrentUser(issue, freshUser));
+        if (invalid.length) throw new Error(`Fechamento bloqueado. Cada tarefa de codificação precisa estar EM ANDAMENTO e atribuída ao usuário Jira logado (${freshUser.displayName ?? freshUser.name ?? freshUser.key ?? 'usuário atual'}): ${invalid.map(issue => `${issue.key} [${issue.fields.status?.name ?? 'sem status'}; ${issue.fields.assignee?.displayName ?? 'sem responsável'}]`).join(', ')}.`);
+        const withoutClosedTransition = coding.filter(issue => !closedTransition(issue));
+        if (withoutClosedTransition.length) throw new Error(`Não foi encontrada uma transição para Closed em: ${withoutClosedTransition.map(issue => issue.key).join(', ')}.`);
       }
-      const update = (item: JiraIssue) => item.key === issue.key ? { ...item, fields: { ...item.fields, timeoriginalestimate: seconds } } : item;
-      setMain(current => current && update(current)); setRelated(current => current.map(update));
-    }
+      if (!finalReady) throw new Error('Preencha as informações obrigatórias, confira LogTime, responsável pelos PRs e transições.');
+      if (!supportMain) {
+        const freshMain = await request<JiraIssue>(`${issuePath(main!.key)}?fields=timeoriginalestimate,timetracking`);
+        if (ownEstimateSeconds(freshMain) > 0) throw new Error(`Remova a estimativa de horas de ${main!.key}: a tarefa principal deve somar as horas das subtarefas de codificação.`);
+      }
+      const freshEstimates = await Promise.all(estimatedIssues.map(issue => request<JiraIssue>(`${issuePath(issue.key)}?fields=timeoriginalestimate,aggregatetimeoriginalestimate,timetracking`)));
+      for (const issue of freshEstimates) {
+        if (originalEstimateSeconds(issue) > 0) continue;
+        const hours = Number(estimates[issue.key]);
+        if (!Number.isFinite(hours) || hours <= 0) throw new Error(`Informe a estimativa de horas de ${issue.key}.`);
+      }
+      for (const issue of freshEstimates) {
+        let seconds = originalEstimateSeconds(issue);
+        if (seconds <= 0) {
+          seconds = Math.max(60, Math.round(Number(estimates[issue.key]) * 60) * 60);
+          await request(issuePath(issue.key), 'PUT', { fields: { timetracking: { originalEstimate: `${seconds / 60}m` } } });
+          updateLog(`${issue.key}: estimativa original preenchida.`);
+        }
+        const update = (item: JiraIssue) => item.key === issue.key ? { ...item, fields: { ...item.fields, timeoriginalestimate: seconds } } : item;
+        setMain(current => current && update(current)); setRelated(current => current.map(update));
+      }
+    });
     for (const issue of coding) {
-      const description = notes.trim();
-      await request(issuePath(issue.key), 'PUT', { fields: { summary: codingSummaries[issue.key]?.trim() || issue.fields.summary, description } });
-      updateLog(`${issue.key}: resumo e descrição atualizados.`);
-      await addCommentOnce(issue.key, aiText.trim());
+      await step(`desc-${issue.key}`, async () => {
+        await request(issuePath(issue.key), 'PUT', { fields: { summary: codingSummaries[issue.key]?.trim() || issue.fields.summary, description: notes.trim() } });
+        updateLog(`${issue.key}: resumo e descrição atualizados.`);
+      });
+      await step(`comment-${issue.key}`, () => addCommentOnce(issue.key, aiText.trim()));
     }
-    await addCommentOnce(main!.key, aiText.trim());
-    if (cause.trim() && causeField) {
-      const field = editMeta[main!.key]?.fields?.[causeField];
-      if (!field) throw new Error(`O campo de causa selecionado não está disponível em ${main!.key}.`);
-      await request(issuePath(main!.key), 'PUT', { fields: { [causeField]: cause.trim() } });
-      updateLog(`${main!.key}: campo “${field.name}” atualizado com a causa revisada.`);
-    } else updateLog(`${main!.key}: causa opcional não informada; campo não alterado.`);
-    for (const issue of coding) await transition(issue);
+    await step('comment-main', () => addCommentOnce(main!.key, aiText.trim()));
+    await step('cause', async () => {
+      if (cause.trim() && causeField) {
+        const field = editMeta[main!.key]?.fields?.[causeField];
+        if (!field) throw new Error(`O campo de causa selecionado não está disponível em ${main!.key}.`);
+        await request(issuePath(main!.key), 'PUT', { fields: { [causeField]: cause.trim() } });
+        updateLog(`${main!.key}: campo “${field.name}” atualizado com a causa revisada.`);
+      } else updateLog(`${main!.key}: causa opcional não informada; campo não alterado.`);
+    });
+    for (const issue of coding) await step(`close-${issue.key}`, () => transition(issue));
     let createdKey = '';
-    if (coding.length) {
+    if (coding.length) await step('review', async () => {
       const projects = createMeta?.projects ?? [];
       const project = projects.find(item => item.key === main!.fields.project?.key);
       const issueType = project?.issuetypes?.find(item => item.id === codeReviewType);
@@ -401,20 +473,20 @@ function JiraForm({ active, clear, openSettings }: { active: boolean; clear: () 
       if (existingReview) {
         createdKey = existingReview.key;
         updateLog(`Code Review ${createdKey} já existia para ${main!.key}; não foi criada outra.`);
-      } else {
-        const prLinks = [...new Set(coding.flatMap(issue => parsePrLinks(prs[issue.key])))];
-        const created = await request<{ key: string }>('/rest/api/2/issue', 'POST', { fields: {
-          project: { key: project.key }, issuetype: { id: issueType.id }, summary: reviewSummary.trim() || `Code Review — ${main!.key}`,
-          ...(reviewNeedsParent ? { parent: { key: main!.key } } : {}),
-          description: [`Tarefa principal: ${main!.key}`, '', 'Pull requests das tarefas de codificação:', ...prLinks].join('\n'),
-          labels: [reviewLabel],
-          ...Object.fromEntries(createFieldsForReview.map(([id]) => [id, reviewExtra[id]]).filter(([, value]) => value !== undefined && value !== ''))
-        } });
-        createdKey = created.key;
-        updateLog(`Tarefa de Code Review criada: ${created.key}.`);
+        return;
       }
-    }
-    await transition(main!);
+      const prLinks = [...new Set(coding.flatMap(issue => parsePrLinks(prs[issue.key])))];
+      const created = await request<{ key: string }>('/rest/api/2/issue', 'POST', { fields: {
+        project: { key: project.key }, issuetype: { id: issueType.id }, summary: reviewSummary.trim() || `Code Review — ${main!.key}`,
+        ...(reviewNeedsParent ? { parent: { key: main!.key } } : {}),
+        description: [`Tarefa principal: ${main!.key}`, '', 'Pull requests das tarefas de codificação:', ...prLinks].join('\n'),
+        labels: [reviewLabel],
+        ...Object.fromEntries(createFieldsForReview.map(([id]) => [id, reviewExtra[id]]).filter(([, value]) => value !== undefined && value !== ''))
+      } });
+      createdKey = created.key;
+      updateLog(`Tarefa de Code Review criada: ${created.key}.`);
+    });
+    await step('close-main', () => transition(main!));
     setNotice(createdKey ? `Fluxo concluído. Tarefa de Code Review: ${createdKey}.` : 'Fluxo de apoio concluído; a tarefa principal foi encerrada.');
   });
   const preview = main ? [
@@ -495,59 +567,109 @@ function JiraForm({ active, clear, openSettings }: { active: boolean; clear: () 
         {!main && !impeded && !busy && <p className="hint jira-empty">Informe a tarefa principal e clique em Carregar tarefa.</p>}
         {main && <>
           <section className="card"><div className="card-heading"><div><h2>{main.key} — {main.fields.summary}</h2><p>{main.fields.issuetype?.name} · {main.fields.status?.name} · {main.fields.assignee?.displayName ?? 'Sem responsável'}</p></div><a href={`${JIRA_BASE}/browse/${encodeURIComponent(main.key)}`} target="_blank" rel="noreferrer">Abrir tarefa ↗</a></div>
-            <section aria-label="Estimativas de horas"><h3>Estimativas de horas</h3>{mainOwnEstimate > 0 && <p className="inline-warning" role="alert">{main.key} tem estimativa própria de {mainOwnEstimate / 3600}h. Remova-a no Jira: a tarefa principal obtém as horas das subtarefas de codificação. O fluxo fica bloqueado até a remoção.</p>}{estimatedIssues.map(issue => { const estimate = originalEstimateSeconds(issue); const aggregated = estimate > 0 && !issue.fields.timeoriginalestimate && !issue.fields.timetracking?.originalEstimateSeconds && issue.fields.aggregatetimeoriginalestimate != null; return <label className="jira-field jira-estimate-field" key={issue.key}><span>Estimativa original — {issue.key}{issue.key === main.key ? ' · Tarefa principal' : ''} (horas)</span><input className="jira-estimate-input" type="number" min="0.01" step="any" required aria-label={`Estimativa de horas ${issue.key}`} disabled={busy || estimate > 0} value={estimate > 0 ? estimate / 3600 : estimates[issue.key] ?? ''} onChange={e => setEstimates(current => ({ ...current, [issue.key]: e.target.value }))}/><small>{aggregated ? `Estimativa considerada pelo Jira (${estimate / 3600}h).` : estimate > 0 ? 'Já informada no Jira; não pode ser editada.' : 'Obrigatória. Será salva ao confirmar o fluxo.'}</small></label>; })}</section>
+          <section className="jira-warnings" aria-label="Avisos e ajustes">
+            <h3>Avisos e ajustes</h3>
+            {!adjustments ? <p className="jira-warnings-ok">Nenhum ajuste necessário: está tudo certo com a tarefa principal.</p> : <ul>
+              {!isInDevelopment && <li><div><strong>Status da tarefa principal</strong><p>Os campos e ações do fluxo aparecem somente quando a tarefa principal está com status {expectedStatus}.</p></div></li>}
+              {mainOwnEstimate > 0 && <li><div><strong>Estimativa na tarefa principal</strong><p>{main.key} tem estimativa própria de {mainOwnEstimate / 3600}h. A tarefa principal soma as horas das subtarefas de codificação.</p></div><button aria-label={`Retirar estimativa de ${main.key}`} disabled={busy} onClick={() => void removeMainEstimate()}>Retirar estimativa</button></li>}
+              {mainWrongWorklogs.length > 0 && <li className="jira-warning-worklogs"><div><strong>LogTime lançado na tarefa principal</strong><p>{main.key} não deve ter LogTime: as horas ficam nas subtarefas de codificação. Exclua cada lançamento ou mova para a subtarefa certa.</p></div>
+                <ul>{mainWrongWorklogs.map(entry => {
+                  const target = moveTargets[entry.id] ?? (related.length === 1 ? related[0].key : '');
+                  return <li key={entry.id}>
+                    <span><strong>{entry.timeSpent}</strong> em {formatDate(entry.started)}{entry.author?.displayName ? ` · ${entry.author.displayName}` : ''}{entry.comment ? <em> — {entry.comment}</em> : null}</span>
+                    <span className="jira-main-worklog-actions">
+                      <select aria-label={`Mover LogTime ${entry.id} para`} value={target} disabled={busy || !related.length} onChange={e => setMoveTargets(current => ({ ...current, [entry.id]: e.target.value }))}>
+                        <option value="">Mover para…</option>
+                        {related.map(issue => <option key={issue.key} value={issue.key}>{issue.key} — {issue.fields.summary}</option>)}
+                      </select>
+                      <button aria-label={`Mover LogTime ${entry.id}`} disabled={busy || !target} onClick={() => void moveWorklog(main, entry, target)}>Mover</button>
+                      <button className="danger" aria-label={`Excluir LogTime ${entry.id}`} disabled={busy} onClick={() => void deleteWorklog(main, entry)}>Excluir</button>
+                    </span>
+                  </li>;
+                })}</ul>
+              </li>}
+            </ul>}
+          </section>
             <div className="jira-flow-body" hidden={!isInDevelopment}>
             <div className="jira-flow-summary" aria-label="Resumo da entrega"><span><strong>{supportMain ? 'Apoio ao cliente' : `${coding.length} ${coding.length === 1 ? 'codificação' : 'codificações'}`}</strong>Tipo de entrega</span><span><strong>{Object.values(worklogs).reduce((total, entries) => total + entries.length, 0)}</strong>LogTimes carregados</span><span><strong>{finalReady ? 'Pronta para revisar' : 'Em preparação'}</strong>Situação da entrega</span></div>
-            {supportMain && <>
+            <section className="jira-step" aria-label="Passo 1: Horas e LogTime">
+              <div className="jira-step-head"><span className={`jira-step-number${stepHoursOk ? ' ok' : ''}`} aria-label={stepHoursOk ? 'Passo concluído' : 'Passo pendente'}>{stepHoursOk ? '✓' : '1'}</span><div><h3>Horas e LogTime</h3><p>Confira as estimativas e lance o LogTime de cada tarefa.</p></div></div>
+              <section aria-label="Estimativas de horas"><h4 className="jira-section">Estimativas de horas</h4>{estimatedIssues.map(issue => { const estimate = originalEstimateSeconds(issue); const aggregated = estimate > 0 && !issue.fields.timeoriginalestimate && !issue.fields.timetracking?.originalEstimateSeconds && issue.fields.aggregatetimeoriginalestimate != null; return <label className="jira-field jira-estimate-field" key={issue.key}><span>Estimativa original — {issue.key}{issue.key === main.key ? ' · Tarefa principal' : ''} (horas)</span><input className="jira-estimate-input" type="number" min="0.01" step="any" required aria-label={`Estimativa de horas ${issue.key}`} disabled={busy || estimate > 0} value={estimate > 0 ? estimate / 3600 : estimates[issue.key] ?? ''} onChange={e => setEstimates(current => ({ ...current, [issue.key]: e.target.value }))}/><small>{aggregated ? `Estimativa considerada pelo Jira (${estimate / 3600}h).` : estimate > 0 ? 'Já informada no Jira; não pode ser editada.' : 'Obrigatória. Será salva ao confirmar o fluxo.'}</small></label>; })}</section>
+              {supportMain && <>
               <h3 className="jira-section">Subtarefas da tarefa de apoio (informativo)</h3>
               <p className="hint">Apoio - Cliente é a tarefa principal. As subtarefas abaixo são exibidas para conferência; cancele as que não deveriam existir.</p>
               {!related.length && <p className="hint">Esta tarefa principal não possui subtarefas.</p>}
               <div className="jira-issue-list">{related.map(issue => {
-                const cancelOptions = cancelOptionsFor(issue);
-                const alreadyCancelled = /cancel|cancelad/i.test(issue.fields.status?.name ?? '');
-                return <div className="jira-related jira-support-subtask" key={issue.key}>
-                  <div className="jira-related-heading"><div><strong>{issue.key} — {issue.fields.summary}</strong><small>{issue.fields.issuetype?.name} · {issue.fields.status?.name} · {issue.fields.assignee?.displayName ?? 'Sem responsável'}</small></div><a href={`${JIRA_BASE}/browse/${encodeURIComponent(issue.key)}`} target="_blank" rel="noreferrer" aria-label={`Abrir ${issue.key}`}>↗</a></div>
-                  {alreadyCancelled ? <p className="jira-subtask-status">Tarefa já cancelada.</p> : cancelOptions.length ? <div className="jira-cancel-controls"><select aria-label={`Transição de cancelamento ${issue.key}`} value={cancelTargets[issue.key] ?? ''} onChange={e => setCancelTargets(current => ({ ...current, [issue.key]: e.target.value }))}><option value="">Escolha como cancelar</option>{cancelOptions.map(item => <option key={item.id} value={item.id}>{item.name}{item.to ? ` → ${item.to.name}` : ''}</option>)}</select><button className="quiet" disabled={busy || !cancelTargets[issue.key]} onClick={() => void cancelSubtask(issue)}>Cancelar tarefa</button></div> : <p className="jira-subtask-status">O Jira não disponibilizou uma transição de cancelamento para esta tarefa.</p>}
-                </div>;
+              const cancelOptions = cancelOptionsFor(issue);
+              const alreadyCancelled = /cancel|cancelad/i.test(issue.fields.status?.name ?? '');
+              return <div className="jira-related jira-support-subtask" key={issue.key}>
+              <div className="jira-related-heading"><div><strong>{issue.key} — {issue.fields.summary}</strong><small>{issue.fields.issuetype?.name} · {issue.fields.status?.name} · {issue.fields.assignee?.displayName ?? 'Sem responsável'}</small></div><a href={`${JIRA_BASE}/browse/${encodeURIComponent(issue.key)}`} target="_blank" rel="noreferrer" aria-label={`Abrir ${issue.key}`}>↗</a></div>
+              {alreadyCancelled ? <p className="jira-subtask-status">Tarefa já cancelada.</p> : cancelOptions.length ? <div className="jira-cancel-controls"><select aria-label={`Transição de cancelamento ${issue.key}`} value={cancelTargets[issue.key] ?? ''} onChange={e => setCancelTargets(current => ({ ...current, [issue.key]: e.target.value }))}><option value="">Escolha como cancelar</option>{cancelOptions.map(item => <option key={item.id} value={item.id}>{item.name}{item.to ? ` → ${item.to.name}` : ''}</option>)}</select><button className="quiet" disabled={busy || !cancelTargets[issue.key]} onClick={() => void cancelSubtask(issue)}>Cancelar tarefa</button></div> : <p className="jira-subtask-status">O Jira não disponibilizou uma transição de cancelamento para esta tarefa.</p>}
+              </div>;
               })}</div>
-            </>}
-            {!supportMain && <>
-            <h3 className="jira-section">Subtarefas de Codificação</h3>
-            {!related.length && <p className="hint">Nenhuma tarefa do tipo “Codificação (Sub-tarefa)” encontrada. Os outros tipos são ignorados automaticamente.</p>}
-            {!!ignoredRelatedCount && <p className="hint jira-ignored-count">{ignoredRelatedCount} tarefa(s) vinculada(s) de outros tipos ignorada(s) automaticamente.</p>}
-            <div className="jira-issue-list">{related.map(issue => <div className="jira-related" key={issue.key}><div className="jira-related-heading"><button className="jira-disclosure" aria-label={`${expandedCoding[issue.key] ? 'Recolher' : 'Expandir'} ${issue.key}`} aria-expanded={!!expandedCoding[issue.key]} onClick={() => setExpandedCoding(current => ({ ...current, [issue.key]: !current[issue.key] }))}>{expandedCoding[issue.key] ? '⌄' : '›'}</button><div><strong>{issue.key} — {issue.fields.summary}</strong><small>{issue.fields.issuetype?.name} · {issue.fields.status?.name} · {issue.fields.assignee?.displayName ?? 'Sem responsável'}<span className="jira-auto-ignore-label">Incluída no fluxo</span></small></div><a href={`${JIRA_BASE}/browse/${encodeURIComponent(issue.key)}`} target="_blank" rel="noreferrer" aria-label={`Abrir ${issue.key}`}>↗</a></div>
-                {renderHoursProgress(issue)}
-                {!!expandedCoding[issue.key] && <div><h4 className="jira-section">LogTime obrigatório — {issue.key}</h4>{worklogs[issue.key]?.map(entry => renderWorklog(issue, entry))}
-                  {!worklogs[issue.key]?.length && <p className="inline-warning">Não há LogTime lançado. Lance antes de continuar o encerramento.</p>}
-                  <div className="jira-new-worklogs" aria-label={`Novos LogTimes ${issue.key}`}>
-                    {(newWorklogs[issue.key] ?? []).map((draft, index) => <div className="jira-toolbar" key={draft.id}>
-                      <input aria-label={`Duração novo LogTime ${issue.key} ${index + 1}`} placeholder="Duração (ex.: 1h 30m)" value={draft.timeSpent} onChange={e => setNewWorklogs(current => ({ ...current, [issue.key]: (current[issue.key] ?? []).map(item => item.id === draft.id ? { ...item, timeSpent: e.target.value } : item) }))}/>
-                      <input type="date" aria-label={`Data novo LogTime ${issue.key} ${index + 1}`} value={toDateTimeLocal(draft.started).slice(0, 10)} onChange={e => setNewWorklogs(current => ({ ...current, [issue.key]: (current[issue.key] ?? []).map(item => item.id === draft.id ? { ...item, started: withDate(e.target.value, item.started) } : item) }))}/>
-                      <input aria-label={`Comentário novo LogTime ${issue.key} ${index + 1}`} placeholder="Descrição do LogTime" value={draft.comment} onChange={e => setNewWorklogs(current => ({ ...current, [issue.key]: (current[issue.key] ?? []).map(item => item.id === draft.id ? { ...item, comment: e.target.value } : item) }))}/>
-                      <button disabled={busy || !draft.timeSpent.trim()} onClick={() => void addWorklog(issue, draft)}>Lançar LogTime</button>
-                      <button className="quiet" aria-label={`Remover LogTime novo ${issue.key} ${index + 1}`} disabled={busy} onClick={() => setNewWorklogs(current => ({ ...current, [issue.key]: current[issue.key].filter(item => item.id !== draft.id) }))}>Remover</button>
-                    </div>)}
-                    <button className="quiet" disabled={busy} onClick={() => setNewWorklogs(current => ({ ...current, [issue.key]: [...(current[issue.key] ?? []), createWorklogDraft()] }))}>+ Adicionar LogTime</button>
-                  </div>
-                  {roles[issue.key] === 'coding' ? <div className="jira-field"><span>Fechamento automático: Closed</span>{!codingCanClose(issue) && <small className="inline-warning">Bloqueado: a tarefa precisa estar EM ANDAMENTO, atribuída ao usuário Jira logado e ter uma transição disponível para Closed.</small>}</div> : <label className="jira-field"><span>Fechar tarefa de apoio</span><select aria-label={`Fechamento ${issue.key}`} value={closeTargets[issue.key] ?? ''} onChange={e => setCloseTargets(current => ({ ...current, [issue.key]: e.target.value }))}><option value="">Escolha a transição</option>{pickedTransitions(issue).map(item => <option key={item.id} value={item.id}>{item.name}{item.to ? ` → ${item.to.name}` : ''}</option>)}</select></label>}
-                </div>}
+              </>}
+              {!supportMain && <>
+              <h4 className="jira-section">Subtarefas de Codificação</h4>
+              {!related.length && <p className="hint">Nenhuma tarefa do tipo “Codificação (Sub-tarefa)” encontrada. Os outros tipos são ignorados automaticamente.</p>}
+              {!!ignoredRelatedCount && <p className="hint jira-ignored-count">{ignoredRelatedCount} tarefa(s) vinculada(s) de outros tipos ignorada(s) automaticamente.</p>}
+              <div className="jira-issue-list">{related.map(issue => <div className="jira-related" key={issue.key}><div className="jira-related-heading"><button className="jira-disclosure" aria-label={`${expandedCoding[issue.key] ? 'Recolher' : 'Expandir'} ${issue.key}`} aria-expanded={!!expandedCoding[issue.key]} onClick={() => setExpandedCoding(current => ({ ...current, [issue.key]: !current[issue.key] }))}>{expandedCoding[issue.key] ? '⌄' : '›'}</button><div><strong>{issue.key} — {issue.fields.summary}</strong><small>{issue.fields.issuetype?.name} · {issue.fields.status?.name} · {issue.fields.assignee?.displayName ?? 'Sem responsável'}<span className="jira-auto-ignore-label">Incluída no fluxo</span></small></div><a href={`${JIRA_BASE}/browse/${encodeURIComponent(issue.key)}`} target="_blank" rel="noreferrer" aria-label={`Abrir ${issue.key}`}>↗</a></div>
+              {renderHoursProgress(issue)}
+              {!!expandedCoding[issue.key] && <div><h4 className="jira-section">LogTime obrigatório — {issue.key}</h4>{worklogs[issue.key]?.map(entry => renderWorklog(issue, entry))}
+              {!worklogs[issue.key]?.length && <p className="inline-warning">Não há LogTime lançado. Lance antes de continuar o encerramento.</p>}
+              <div className="jira-new-worklogs" aria-label={`Novos LogTimes ${issue.key}`}>
+              {(newWorklogs[issue.key] ?? []).map((draft, index) => <div className="jira-toolbar" key={draft.id}>
+              <input aria-label={`Duração novo LogTime ${issue.key} ${index + 1}`} placeholder="Duração (ex.: 1h 30m)" value={draft.timeSpent} onChange={e => setNewWorklogs(current => ({ ...current, [issue.key]: (current[issue.key] ?? []).map(item => item.id === draft.id ? { ...item, timeSpent: e.target.value } : item) }))}/>
+              <input type="date" aria-label={`Data novo LogTime ${issue.key} ${index + 1}`} value={toDateTimeLocal(draft.started).slice(0, 10)} onChange={e => setNewWorklogs(current => ({ ...current, [issue.key]: (current[issue.key] ?? []).map(item => item.id === draft.id ? { ...item, started: withDate(e.target.value, item.started) } : item) }))}/>
+              <input aria-label={`Comentário novo LogTime ${issue.key} ${index + 1}`} placeholder="Descrição do LogTime" value={draft.comment} onChange={e => setNewWorklogs(current => ({ ...current, [issue.key]: (current[issue.key] ?? []).map(item => item.id === draft.id ? { ...item, comment: e.target.value } : item) }))}/>
+              <button disabled={busy || !draft.timeSpent.trim()} onClick={() => void addWorklog(issue, draft)}>Lançar LogTime</button>
+              <button className="quiet" aria-label={`Remover LogTime novo ${issue.key} ${index + 1}`} disabled={busy} onClick={() => setNewWorklogs(current => ({ ...current, [issue.key]: current[issue.key].filter(item => item.id !== draft.id) }))}>Remover</button>
+              </div>)}
+              <button className="quiet" disabled={busy} onClick={() => setNewWorklogs(current => ({ ...current, [issue.key]: [...(current[issue.key] ?? []), createWorklogDraft()] }))}>+ Adicionar LogTime</button>
+              </div>
+              {roles[issue.key] === 'coding' ? <div className="jira-field"><span>Fechamento automático: Closed</span>{!codingCanClose(issue) && <small className="inline-warning">Bloqueado: a tarefa precisa estar EM ANDAMENTO, atribuída ao usuário Jira logado e ter uma transição disponível para Closed.</small>}</div> : <label className="jira-field"><span>Fechar tarefa de apoio</span><select aria-label={`Fechamento ${issue.key}`} value={closeTargets[issue.key] ?? ''} onChange={e => setCloseTargets(current => ({ ...current, [issue.key]: e.target.value }))}><option value="">Escolha a transição</option>{pickedTransitions(issue).map(item => <option key={item.id} value={item.id}>{item.name}{item.to ? ` → ${item.to.name}` : ''}</option>)}</select></label>}
+              </div>}
               </div>)}</div>
+              </>}
+              {supportMain && <div className="jira-support-worklogs"><h4 className="jira-section">LogTime da tarefa de apoio — {main.key}</h4>{worklogs[main.key]?.map(entry => renderWorklog(main, entry))}{!worklogs[main.key]?.length && <p className="inline-warning">A tarefa principal ainda não possui LogTime. Lance pelo menos um antes de continuar.</p>}<div className="jira-new-worklogs" aria-label={`Novos LogTimes ${main.key}`}>{(newWorklogs[main.key] ?? []).map((draft, index) => <div className="jira-toolbar" key={draft.id}><input aria-label={`Duração novo LogTime ${main.key} ${index + 1}`} placeholder="Duração (ex.: 1h 30m)" value={draft.timeSpent} onChange={e => setNewWorklogs(current => ({ ...current, [main.key]: (current[main.key] ?? []).map(item => item.id === draft.id ? { ...item, timeSpent: e.target.value } : item) }))}/><input type="date" aria-label={`Data novo LogTime ${main.key} ${index + 1}`} value={toDateTimeLocal(draft.started).slice(0, 10)} onChange={e => setNewWorklogs(current => ({ ...current, [main.key]: (current[main.key] ?? []).map(item => item.id === draft.id ? { ...item, started: withDate(e.target.value, item.started) } : item) }))}/><input aria-label={`Comentário novo LogTime ${main.key} ${index + 1}`} placeholder="Descrição do LogTime" value={draft.comment} onChange={e => setNewWorklogs(current => ({ ...current, [main.key]: (current[main.key] ?? []).map(item => item.id === draft.id ? { ...item, comment: e.target.value } : item) }))}/><button disabled={busy || !draft.timeSpent.trim()} onClick={() => void addWorklog(main, draft)}>Lançar LogTime</button><button className="quiet" aria-label={`Remover LogTime novo ${main.key} ${index + 1}`} disabled={busy} onClick={() => setNewWorklogs(current => ({ ...current, [main.key]: (current[main.key] ?? []).filter(item => item.id !== draft.id) }))}>Remover</button></div>)}<button className="quiet" disabled={busy} onClick={() => setNewWorklogs(current => ({ ...current, [main.key]: [...(current[main.key] ?? []), createWorklogDraft()] }))}>+ Adicionar LogTime</button></div></div>}
+            </section>
+            <section className="jira-step" aria-label="Passo 2: Textos para o Jira">
+              <div className="jira-step-head"><span className={`jira-step-number${stepTextsOk ? ' ok' : ''}`} aria-label={stepTextsOk ? 'Passo concluído' : 'Passo pendente'}>{stepTextsOk ? '✓' : '2'}</span><div><h3>Textos para o Jira</h3><p>O que será gravado nas tarefas: cabeçalho, descrição, comentário e causa.</p></div></div>
+              {!!coding.length && <>{coding.map(issue => <label className="jira-field" key={`summary-${issue.key}`}><span>Cabeçalho da tarefa de codificação — {issue.key}</span><input aria-label={`Cabeçalho da tarefa de codificação ${issue.key}`} value={codingSummaries[issue.key] ?? ''} onChange={e => setCodingSummaries(current => ({ ...current, [issue.key]: e.target.value }))}/><small>Será atualizado no campo Resumo do Jira.</small></label>)}<label className="jira-field"><span>Notes do Gem Dev — serão usadas como descrição de cada tarefa de codificação ao confirmar</span><textarea rows={4} value={notes} onChange={e => setNotes(e.target.value)}/></label><label className="jira-field"><span>Texto da IA sem Release Notes — será publicado como comentário</span><textarea rows={5} value={aiText} onChange={e => setAiText(e.target.value)}/></label>
+              <label className="jira-field"><span>Causa da ocorrência (opcional) — revise antes de salvar</span><select aria-label="Campo causa da ocorrência (opcional)" value={causeField} onChange={e => setCauseField(e.target.value)}><option value="">Não informar causa</option>{causeOptions.map(([id, field]) => <option key={id} value={id}>{field.name}</option>)}</select><textarea aria-label="Texto opcional da causa da ocorrência" rows={4} value={cause} onChange={e => setCause(e.target.value)} placeholder="Opcional. Se não informar, a tarefa não será alterada nesse campo."/></label>
+              </>}
+              {!coding.length && <><label className="jira-field"><span>Texto da IA sem Release Notes — comentário na tarefa principal</span><textarea rows={5} value={aiText} onChange={e => setAiText(e.target.value)}/></label><label className="jira-field"><span>Causa da ocorrência (opcional) — revise antes de salvar</span><select aria-label="Campo causa da ocorrência (opcional)" value={causeField} onChange={e => setCauseField(e.target.value)}><option value="">Não informar causa</option>{causeOptions.map(([id, field]) => <option key={id} value={id}>{field.name}</option>)}</select><textarea aria-label="Texto opcional da causa da ocorrência" rows={4} value={cause} onChange={e => setCause(e.target.value)} placeholder="Opcional. Se não informar, a tarefa não será alterada nesse campo."/></label></>}
+            </section>
+            {!!coding.length && <>
+            <section className="jira-step" aria-label="Passo 3: Code Review e PRs">
+              <div className="jira-step-head"><span className={`jira-step-number${stepReviewOk ? ' ok' : ''}`} aria-label={stepReviewOk ? 'Passo concluído' : 'Passo pendente'}>{stepReviewOk ? '✓' : '3'}</span><div><h3>Code Review e PRs</h3><p>A tarefa de Code Review será criada com os links dos PRs.</p></div></div>
+              <label className="jira-field"><span>Tipo de tarefa para code review</span><select value={codeReviewType} onChange={e => setCodeReviewType(e.target.value)}><option value="">Selecione o tipo de tarefa</option>{createMeta?.projects?.find(project => project.key === main.fields.project?.key)?.issuetypes?.map(type => <option key={type.id} value={type.id}>{type.name}</option>)}</select></label><label className="jira-field"><span>Resumo da tarefa de code review</span><input value={reviewSummary} onChange={e => setReviewSummary(e.target.value)}/></label>{createFieldsForReview.filter(([, field]) => field.required).map(([id, field]) => <label className="jira-field" key={id}><span>{field.name} (obrigatório)</span><input value={String(reviewExtra[id] ?? '')} onChange={e => setReviewExtra(current => ({ ...current, [id]: e.target.value }))}/></label>)}
+              {coding.map(issue => <label className="jira-field" key={`prs-${issue.key}`}><span>Links dos PRs de {issue.key} (um ou vários)</span><RichPaste label={`PRs ${issue.key}`} placeholder={'Cole aqui a mensagem copiada do app ou os links dos PRs, um por linha.'} value={prs[issue.key] ?? ''} onChange={value => setPrs(current => ({ ...current, [issue.key]: value }))}/><small>Cole a mensagem copiada na aba Criar pull request (os links continuam clicáveis) ou informe um link por linha. Todos serão incluídos na descrição da tarefa Code Review.</small></label>)}
+            </section>
             </>}
-          {!!coding.length && <section className="card"><h3 className="jira-section">Etapas para encerrar as tarefas de codificação</h3>{coding.map(issue => <label className="jira-field" key={`summary-${issue.key}`}><span>1. Cabeçalho da tarefa de codificação — {issue.key}</span><input aria-label={`Cabeçalho da tarefa de codificação ${issue.key}`} value={codingSummaries[issue.key] ?? ''} onChange={e => setCodingSummaries(current => ({ ...current, [issue.key]: e.target.value }))}/><small>Será atualizado no campo Resumo do Jira.</small></label>)}<label className="jira-field"><span>2. Notes do Gem Dev — serão usadas como descrição de cada tarefa de codificação ao confirmar</span><textarea rows={4} value={notes} onChange={e => setNotes(e.target.value)}/></label><label className="jira-field"><span>3. Texto da IA sem Release Notes — será publicado como comentário</span><textarea rows={5} value={aiText} onChange={e => setAiText(e.target.value)}/></label>
-            <label className="jira-field"><span>Causa da ocorrência (opcional) — revise antes de salvar</span><select aria-label="Campo causa da ocorrência (opcional)" value={causeField} onChange={e => setCauseField(e.target.value)}><option value="">Não informar causa</option>{causeOptions.map(([id, field]) => <option key={id} value={id}>{field.name}</option>)}</select><textarea aria-label="Texto opcional da causa da ocorrência" rows={4} value={cause} onChange={e => setCause(e.target.value)} placeholder="Opcional. Se não informar, a tarefa não será alterada nesse campo."/></label>
-            <label className="jira-field"><span>Tipo de tarefa para code review</span><select value={codeReviewType} onChange={e => setCodeReviewType(e.target.value)}><option value="">Selecione o tipo de tarefa</option>{createMeta?.projects?.find(project => project.key === main.fields.project?.key)?.issuetypes?.map(type => <option key={type.id} value={type.id}>{type.name}</option>)}</select></label><label className="jira-field"><span>Resumo da tarefa de code review</span><input value={reviewSummary} onChange={e => setReviewSummary(e.target.value)}/></label>{createFieldsForReview.filter(([, field]) => field.required).map(([id, field]) => <label className="jira-field" key={id}><span>{field.name} (obrigatório)</span><input value={String(reviewExtra[id] ?? '')} onChange={e => setReviewExtra(current => ({ ...current, [id]: e.target.value }))}/></label>)}
-            {coding.map(issue => <label className="jira-field" key={`prs-${issue.key}`}><span>Último passo — links dos PRs de {issue.key} (um ou vários)</span><RichPaste label={`PRs ${issue.key}`} placeholder={'Cole aqui a mensagem copiada do app ou os links dos PRs, um por linha.'} value={prs[issue.key] ?? ''} onChange={value => setPrs(current => ({ ...current, [issue.key]: value }))}/><small>Cole a mensagem copiada na aba Criar pull request (os links continuam clicáveis) ou informe um link por linha. Todos serão incluídos na descrição da tarefa Code Review.</small></label>)}
-          </section>}
-          {supportMain && <section className="card"><h3 className="jira-section">LogTime da tarefa de apoio — {main.key}</h3>{worklogs[main.key]?.map(entry => renderWorklog(main, entry))}{!worklogs[main.key]?.length && <p className="inline-warning">A tarefa principal ainda não possui LogTime. Lance pelo menos um antes de continuar.</p>}<div className="jira-new-worklogs" aria-label={`Novos LogTimes ${main.key}`}>{(newWorklogs[main.key] ?? []).map((draft, index) => <div className="jira-toolbar" key={draft.id}><input aria-label={`Duração novo LogTime ${main.key} ${index + 1}`} placeholder="Duração (ex.: 1h 30m)" value={draft.timeSpent} onChange={e => setNewWorklogs(current => ({ ...current, [main.key]: (current[main.key] ?? []).map(item => item.id === draft.id ? { ...item, timeSpent: e.target.value } : item) }))}/><input type="date" aria-label={`Data novo LogTime ${main.key} ${index + 1}`} value={toDateTimeLocal(draft.started).slice(0, 10)} onChange={e => setNewWorklogs(current => ({ ...current, [main.key]: (current[main.key] ?? []).map(item => item.id === draft.id ? { ...item, started: withDate(e.target.value, item.started) } : item) }))}/><input aria-label={`Comentário novo LogTime ${main.key} ${index + 1}`} placeholder="Descrição do LogTime" value={draft.comment} onChange={e => setNewWorklogs(current => ({ ...current, [main.key]: (current[main.key] ?? []).map(item => item.id === draft.id ? { ...item, comment: e.target.value } : item) }))}/><button disabled={busy || !draft.timeSpent.trim()} onClick={() => void addWorklog(main, draft)}>Lançar LogTime</button><button className="quiet" aria-label={`Remover LogTime novo ${main.key} ${index + 1}`} disabled={busy} onClick={() => setNewWorklogs(current => ({ ...current, [main.key]: (current[main.key] ?? []).filter(item => item.id !== draft.id) }))}>Remover</button></div>)}<button className="quiet" disabled={busy} onClick={() => setNewWorklogs(current => ({ ...current, [main.key]: [...(current[main.key] ?? []), createWorklogDraft()] }))}>+ Adicionar LogTime</button></div></section>}
-          {!coding.length && <section className="card"><h3 className="jira-section">Comentário e causa da tarefa principal</h3><label className="jira-field"><span>Texto da IA sem Release Notes — comentário na tarefa principal</span><textarea rows={5} value={aiText} onChange={e => setAiText(e.target.value)}/></label><label className="jira-field"><span>Causa da ocorrência (opcional) — revise antes de salvar</span><select aria-label="Campo causa da ocorrência (opcional)" value={causeField} onChange={e => setCauseField(e.target.value)}><option value="">Não informar causa</option>{causeOptions.map(([id, field]) => <option key={id} value={id}>{field.name}</option>)}</select><textarea aria-label="Texto opcional da causa da ocorrência" rows={4} value={cause} onChange={e => setCause(e.target.value)} placeholder="Opcional. Se não informar, a tarefa não será alterada nesse campo."/></label></section>}
-          <section className="card"><h3 className="jira-section">Transição da tarefa principal</h3><label className="jira-field"><span>Encerrar principal — desenvolvimento concluído</span><select aria-label="Fechamento principal" value={closeTargets[main.key] ?? ''} onChange={e => setCloseTargets(current => ({ ...current, [main.key]: e.target.value }))}><option value="">Escolha a transição</option>{pickedTransitions(main).map(item => <option key={item.id} value={item.id}>{item.name}{item.to ? ` → ${item.to.name}` : ''}</option>)}</select></label></section>
-          {coding.length > 0 && <><h3 className="jira-section">Prévia das alterações</h3><ul className="jira-checklist">{preview.map((item, i) => <li key={i}>{item}</li>)}</ul></>}
+            <section className="jira-step" aria-label="Passo 4: Encerrar">
+              <div className="jira-step-head"><span className={`jira-step-number${stepCloseOk ? ' ok' : ''}`} aria-label={stepCloseOk ? 'Passo concluído' : 'Passo pendente'}>{stepCloseOk ? '✓' : '4'}</span><div><h3>Encerrar</h3><p>Escolha como a tarefa principal será encerrada e revise antes de confirmar.</p></div></div>
+              <label className="jira-field"><span>Encerrar principal — desenvolvimento concluído</span><select aria-label="Fechamento principal" value={closeTargets[main.key] ?? ''} onChange={e => setCloseTargets(current => ({ ...current, [main.key]: e.target.value }))}><option value="">Escolha a transição</option>{pickedTransitions(main).map(item => <option key={item.id} value={item.id}>{item.name}{item.to ? ` → ${item.to.name}` : ''}</option>)}</select></label>
+              {!!blockers.length && <section className="jira-pending" aria-label="Pendências para revisar"><strong>Para liberar a revisão:</strong><ul>{blockers.map((reason, index) => <li key={`${index}-${reason}`}>{reason}</li>)}</ul></section>}
+              <div className="card-actions"><button className="primary" disabled={busy || !finalReady} onClick={() => { setConfirm(true); if (coding.some(issue => parsePrLinks(prs[issue.key]).length)) void copyPrMessage(); }}>Revisar e encerrar fluxo</button><button className="quiet" disabled={busy || !coding.some(issue => parsePrLinks(prs[issue.key]).length)} onClick={() => void copyPrMessage()}>Copiar texto dos PRs</button></div>
+            </section>
           {log.length > 0 && <section className="card"><h3 className="jira-section">Histórico desta execução</h3><ol className="jira-checklist">{log.map((item, i) => <li key={i}>{item}</li>)}</ol></section>}
-          {!!blockers.length && <section className="jira-pending" aria-label="Pendências para revisar"><strong>Para liberar a revisão:</strong><ul>{blockers.map((reason, index) => <li key={`${index}-${reason}`}>{reason}</li>)}</ul></section>}
-          <div className="card-actions"><button className="primary" disabled={busy || !finalReady} onClick={() => { setConfirm(true); if (coding.some(issue => parsePrLinks(prs[issue.key]).length)) void copyPrMessage(); }}>Revisar e encerrar fluxo</button><button className="quiet" disabled={busy || !coding.some(issue => parsePrLinks(prs[issue.key]).length)} onClick={() => void copyPrMessage()}>Copiar texto dos PRs</button></div>
-          {confirm && <div className="confirm-discard" role="alertdialog" aria-label="Confirmar encerramento Jira"><p>Revise a prévia acima. O fluxo gravará comentários, atualizará descrições e causas, fechará tarefas e criará a tarefa de Code Review. As alterações já concluídas não são revertidas se uma etapa posterior falhar.</p><div><button onClick={() => setConfirm(false)}>Voltar para revisar</button><button className="primary" disabled={busy} onClick={() => { setConfirm(false); void execute(); }}>Confirmar e executar</button></div></div>}
+          <dialog ref={closeDialog} className="issue-dialog review-dialog jira-close-dialog" aria-label="Confirmar encerramento Jira" onCancel={e => { e.preventDefault(); if (!busy) { setConfirm(false); setSteps([]); } }}>
+            <h2>Revisar e encerrar fluxo</h2>
+            {!steps.length ? <>
+              <p>Confira o que será feito no Jira:</p>
+              <ul className="jira-checklist">{preview.map((item, index) => <li key={index}>{item}</li>)}</ul>
+              <p className="hint">Se uma etapa falhar, as anteriores continuam feitas; é só corrigir e confirmar de novo.</p>
+              <div className="card-actions"><button onClick={() => setConfirm(false)}>Voltar para revisar</button><button className="primary" disabled={busy} onClick={() => void execute()}>Confirmar e executar</button></div>
+            </> : <>
+              <ol className="jira-steps" aria-label="Etapas do encerramento">{steps.map(item => <li key={item.id} data-state={item.state}>
+                <span className="jira-step-icon" aria-hidden="true">{item.state === 'done' ? '✓' : item.state === 'error' ? '✕' : item.state === 'running' ? <span className="spinner"/> : ''}</span>{item.label}
+              </li>)}</ol>
+              {!busy && error && <p className="inline-warning" role="alert">{error}</p>}
+              {!busy && !error && steps.every(item => item.state === 'done') && <p className="jira-steps-done" role="status">{notice}</p>}
+              <div className="card-actions"><button className="primary" disabled={busy} onClick={() => { setConfirm(false); setSteps([]); }}>Fechar</button></div>
+            </>}
+          </dialog>
             </div>
-            {!isInDevelopment && <p className="inline-warning">Os campos e ações do fluxo aparecem somente quando a tarefa principal está com status {expectedStatus}.</p>}
           </section>
         </>}
       </div>

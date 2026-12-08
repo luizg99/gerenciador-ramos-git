@@ -166,7 +166,7 @@ test('Jira: cabeçalho, status, responsável, cópia de PR e ações de LogTime'
   await expect(page.getByText('Parent (tarefa principal)', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Revisar e encerrar fluxo' })).toBeEnabled();
   await page.getByRole('button', { name: 'Revisar e encerrar fluxo' }).click();
-  await expect(page.getByRole('alertdialog', { name: 'Confirmar encerramento Jira' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Confirmar encerramento Jira' })).toBeVisible();
   await expect.poll(async () => app!.evaluate(({ clipboard }) => clipboard.readText())).toContain('https://dev.azure.com/equipe/projeto/_git/repo/pullrequest/123');
   await expect.poll(async () => app!.evaluate(({ clipboard }) => clipboard.readText())).toContain('DDVENDAS-70001');
   await page.getByRole('button', { name: 'Voltar para revisar' }).click();
