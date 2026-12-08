@@ -17,7 +17,7 @@ export interface CommitDetail { files: string[]; diff: string }
 export interface CommitReview { tree: string; head: string | null; diff: string; files: string[] }
 export interface Settings { roots: string[]; activeRepository?: string; usePman?: boolean; useGemini?: boolean; useJira?: boolean; useAzure?: boolean; theme?: 'light' | 'dark'; reviewHistoryPath?: string; ui?: UiPreferences; resumosLiberado?: boolean; chaveAnthropicVisivel?: boolean }
 export interface UiPreferences { azureOrganizationUrl?: string; dynamicBranches?: boolean; installOnSwitch?: boolean; rememberPrDestinations?: boolean; prDestinations?: string[]; rememberBranchBases?: boolean; branchBases?: string[]; jiraSquad?: string[]; jiraIgnored?: string[]; jiraPeriod?: number; jiraFrom?: string; jiraTo?: string }
-export type SettingsPatch = { resumosLiberado?: true; chaveAnthropicVisivel?: true; usePman?: boolean; useGemini?: boolean; useJira?: boolean; useAzure?: boolean; theme?: 'light' | 'dark'; reviewHistoryPath?: string; ui?: UiPreferences }
+export type SettingsPatch = { resumosLiberado?: boolean; chaveAnthropicVisivel?: boolean; usePman?: boolean; useGemini?: boolean; useJira?: boolean; useAzure?: boolean; theme?: 'light' | 'dark'; reviewHistoryPath?: string; ui?: UiPreferences }
 export interface TortoiseOptions { ref?: string; rev?: string }
 export interface CherryPlan { source: string; commits: string[]; targets: string[] }
 export type Phase = 'pending' | 'switching' | 'pman' | 'applying' | 'pushing' | 'done' | 'failed' | 'interrupted';

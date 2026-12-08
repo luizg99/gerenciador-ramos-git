@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { MODELOS } from '../models/resumos/modelos';
 import { percentual } from '../models/resumos/tela';
 import { MODELO_PADRAO, type OpcoesProcessar, type Progresso, type ResultadoLote } from '../models/resumos/tipos';
 
@@ -10,7 +11,8 @@ const limpar = (erro: unknown) => (erro as Error).message.replace(/^Error invoki
 export function Resumos() {
   const [texto, setTexto] = useState('');
   const [chaves, setChaves] = useState<{ key: string; marcada: boolean }[]>([]);
-  const [modelo, setModelo] = useState<string>(MODELO_PADRAO);
+  const [modelo, setModelo] = useState<string>(() => { const salvo = localStorage.getItem('resumos-modelo'); return MODELOS.some(m => m.id === salvo) ? salvo! : MODELO_PADRAO; });
+  const escolherModelo = (id: string) => { setModelo(id); localStorage.setItem('resumos-modelo', id); };
   const [ignorar, setIgnorar] = useState(true);
   const [resultado, setResultado] = useState<ResultadoLote | null>(null);
   const [progresso, setProgresso] = useState<Progresso | null>(null);
@@ -60,7 +62,7 @@ export function Resumos() {
       <h2>Chaves ({marcadas.length}/{chaves.length})</h2>
       <div className="resumos-chaves">{chaves.map(c => <label key={c.key} className="manual-check"><input type="checkbox" checked={c.marcada} disabled={processando} onChange={e => setChaves(atual => atual.map(x => x.key === c.key ? { ...x, marcada: e.target.checked } : x))}/>{c.key}</label>)}</div>
       <div className="resumos-opcoes">
-        <label className="field">Modelo<input value={modelo} disabled={processando} onChange={e => setModelo(e.target.value)} spellCheck={false}/></label>
+        <label className="field">Modelo<select value={modelo} disabled={processando} onChange={e => escolherModelo(e.target.value)}>{MODELOS.map(m => <option key={m.id} value={m.id}>{m.nome} (US$ {m.entradaUsd}/{m.saidaUsd} por milhão de tokens)</option>)}</select></label>
         <label className="manual-check"><input type="checkbox" checked={ignorar} disabled={processando} onChange={e => setIgnorar(e.target.checked)}/>Ignorar issues "Regressivo"</label>
       </div>
       <div className="resumos-acoes">
@@ -75,6 +77,12 @@ export function Resumos() {
     {aviso && <p className={aviso.tipo === 'erro' ? 'inline-warning' : 'hint'} role={aviso.tipo === 'erro' ? 'alert' : 'status'}>{aviso.texto}</p>}
     {resultado && <div className="resumos-bloco">
       <h2>Resumos ({resultado.resumos.length})</h2>
+      {resultado.uso && <p className="hint resumos-uso" role="status">
+        {resultado.uso.chamadas === 0 ? 'Nenhuma chamada à Anthropic neste lote (tudo veio do cache): custo zero.' : <>
+          Uso medido: {resultado.uso.chamadas} {resultado.uso.chamadas === 1 ? 'chamada' : 'chamadas'} · {resultado.uso.entrada.toLocaleString('pt-BR')} tokens de entrada · {resultado.uso.saida.toLocaleString('pt-BR')} de saída
+          {resultado.uso.cacheEscrita + resultado.uso.cacheLeitura > 0 ? ` · cache: ${resultado.uso.cacheEscrita.toLocaleString('pt-BR')} gravados, ${resultado.uso.cacheLeitura.toLocaleString('pt-BR')} lidos` : ''}
+          {resultado.uso.custoUsd === null ? ' · custo: preço do modelo desconhecido.' : ` · custo estimado US$ ${resultado.uso.custoUsd.toFixed(4)} (${resultado.uso.modelo}, pela tabela de preços; issues do cache não custam)`}.</>}
+      </p>}
       {resultado.resumos.map(r => edicao?.key === r.key
         ? <div key={r.key} className="resumos-item editando">
           <strong>{r.key}</strong>

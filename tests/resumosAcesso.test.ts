@@ -76,7 +76,21 @@ describe('acesso restrito no AppController', () => {
     await c.atualizarChaveAnthropic();
     expect(c.mostrarResumos).toBe(true);
   });
-  it('o campo da chave só é revelado em Configurações e, depois de revelado, não some mais', async () => {
+  it('digitar o atalho da tela de novo oculta o menu e uma terceira vez mostra de novo', async () => {
+    const { c, updateSettings } = controllerComApi('ok');
+    await c.atualizarChaveAnthropic();
+    await c.receberAtalho('liberar');
+    expect(c.mostrarResumos).toBe(true);
+    c.set({ tab: 'resumos' });
+    await c.receberAtalho('liberar');
+    expect(updateSettings).toHaveBeenLastCalledWith({ resumosLiberado: false });
+    expect(c.mostrarResumos).toBe(false);
+    expect(c.getSnapshot().tab).not.toBe('resumos');
+    await c.receberAtalho('liberar');
+    expect(updateSettings).toHaveBeenLastCalledWith({ resumosLiberado: true });
+    expect(c.mostrarResumos).toBe(true);
+  });
+  it('o campo da chave só alterna em Configurações: Ctrl+Shift+A mostra e, digitado de novo, oculta', async () => {
     const { c, updateSettings } = controllerComApi('none');
     c.set({ tab: 'home' });
     await c.receberAtalho('revelarChave');
@@ -84,8 +98,16 @@ describe('acesso restrito no AppController', () => {
     expect(c.mostrarCampoChave).toBe(false);
     c.set({ tab: 'settings' });
     await c.receberAtalho('revelarChave');
-    expect(updateSettings).toHaveBeenCalledWith({ chaveAnthropicVisivel: true });
+    expect(updateSettings).toHaveBeenLastCalledWith({ chaveAnthropicVisivel: true });
     expect(c.mostrarCampoChave).toBe(true);
+    await c.receberAtalho('revelarChave');
+    expect(updateSettings).toHaveBeenLastCalledWith({ chaveAnthropicVisivel: false });
+    expect(c.mostrarCampoChave).toBe(false);
+  });
+  it('o campo da chave revelado continua visível ao sair de Configurações', async () => {
+    const { c } = controllerComApi('none');
+    c.set({ tab: 'settings' });
+    await c.receberAtalho('revelarChave');
     c.set({ tab: 'home' });
     expect(c.mostrarCampoChave).toBe(true);
   });

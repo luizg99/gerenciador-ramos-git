@@ -26,6 +26,7 @@ import { lerArquivoParaTexto } from './services/resumosArquivo';
 import { extrairChaves } from '../src/models/resumos/chaves';
 import { SequenciaSecreta } from '../src/models/resumos/acesso';
 import { nomeSprint } from '../src/models/resumos/exportacao';
+import { custoEstimado, somarUso, usoVazio, versaoDeCache } from '../src/models/resumos/modelos';
 import { mesclarEdicao } from '../src/models/resumos/tela';
 import type { ResultadoLote } from '../src/models/resumos/tipos';
 import { openTortoise } from './services/tortoiseGit';
@@ -112,11 +113,13 @@ function registerIpc() {
     try {
       const prompt = await carregarPrompt(arquivoDoPrompt());
       for (const chave of opcoes.reprocessarChaves ?? []) await cacheDeResumos().remover(chave);
-      ultimoLote = await processarLote(opcoes.chaves, {
-        get: caminho => jira.request(caminho, 'GET'), resumir: entrada => resumirIssue(entrada, { apiKey, modelo: opcoes.modelo, prompt }),
-        cache: cacheDeResumos(), modelo: opcoes.modelo, ignorarRegressivo: opcoes.ignorarRegressivo, reprocessar: opcoes.reprocessar, versaoPrompt: prompt.versao,
+      let uso = usoVazio();
+      const lote = await processarLote(opcoes.chaves, {
+        get: caminho => jira.request(caminho, 'GET'), resumir: entrada => resumirIssue(entrada, { apiKey, modelo: opcoes.modelo, prompt, onUso: u => { uso = somarUso(uso, u); } }),
+        cache: cacheDeResumos(), modelo: opcoes.modelo, ignorarRegressivo: opcoes.ignorarRegressivo, reprocessar: opcoes.reprocessar, versaoPrompt: versaoDeCache(prompt.versao, opcoes.modelo),
         onProgresso: progresso => { if (window && !window.isDestroyed()) window.webContents.send('resumos:progresso', progresso); }
       });
+      ultimoLote = { ...lote, uso: { ...uso, modelo: opcoes.modelo, custoUsd: custoEstimado(opcoes.modelo, uso) } };
       return ultimoLote;
     } finally { resumosEmAndamento = false; }
   });
@@ -136,7 +139,7 @@ function registerIpc() {
     await writeFile(salvar.filePath, gerarZip(ultimoLote, { data: new Date().toISOString().slice(0, 10), versaoPrompt: prompt.versao }));
     return salvar.filePath;
   });
-  handle('app:updateSettings', z.tuple([z.object({ resumosLiberado: z.literal(true).optional(), chaveAnthropicVisivel: z.literal(true).optional(), usePman: z.boolean().optional(), useGemini: z.boolean().optional(), useJira: z.boolean().optional(), useAzure: z.boolean().optional(), theme: z.enum(['light', 'dark']).optional(), reviewHistoryPath: z.string().min(1).max(4096).optional(), ui: z.object({ azureOrganizationUrl: z.string().max(2048).optional(), dynamicBranches: z.boolean().optional(), installOnSwitch: z.boolean().optional(), rememberPrDestinations: z.boolean().optional(), prDestinations: z.array(z.string().max(500)).max(4).optional(), rememberBranchBases: z.boolean().optional(), branchBases: z.array(z.string().max(500)).max(4).optional(), jiraSquad: z.array(z.string().min(1).max(200)).max(200).optional(), jiraIgnored: z.array(z.string().min(1).max(200)).max(200).optional(), jiraPeriod: z.number().int().min(-1).max(3650).optional(), jiraFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), jiraTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).optional() })]), patch => controller.exclusive(async () => {
+  handle('app:updateSettings', z.tuple([z.object({ resumosLiberado: z.boolean().optional(), chaveAnthropicVisivel: z.boolean().optional(), usePman: z.boolean().optional(), useGemini: z.boolean().optional(), useJira: z.boolean().optional(), useAzure: z.boolean().optional(), theme: z.enum(['light', 'dark']).optional(), reviewHistoryPath: z.string().min(1).max(4096).optional(), ui: z.object({ azureOrganizationUrl: z.string().max(2048).optional(), dynamicBranches: z.boolean().optional(), installOnSwitch: z.boolean().optional(), rememberPrDestinations: z.boolean().optional(), prDestinations: z.array(z.string().max(500)).max(4).optional(), rememberBranchBases: z.boolean().optional(), branchBases: z.array(z.string().max(500)).max(4).optional(), jiraSquad: z.array(z.string().min(1).max(200)).max(200).optional(), jiraIgnored: z.array(z.string().min(1).max(200)).max(200).optional(), jiraPeriod: z.number().int().min(-1).max(3650).optional(), jiraFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), jiraTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).optional() })]), patch => controller.exclusive(async () => {
     const snapshot = await controller.updateSettings(patch);
     applyTheme();
     return snapshot;

@@ -9,7 +9,8 @@ export class FalhaTemporariaError extends Error {}
 export class RecusaError extends Error {}
 
 export type ParametrosMensagem = Anthropic.MessageCreateParamsNonStreaming;
-export type RespostaMensagem = { stop_reason: string | null; content: { type: string; text?: string }[] };
+export type UsoResposta = { input_tokens: number; output_tokens: number; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null };
+export type RespostaMensagem = { stop_reason: string | null; content: { type: string; text?: string }[]; usage?: UsoResposta };
 export type CriarMensagem = (params: ParametrosMensagem) => Promise<RespostaMensagem>;
 export type EntradaResumo = { chave: string; textoLimpo: string; campos: Record<string, string>; rotina: { rotina_principal: string; rotinas: string[]; observacoes?: string } };
 export type Prompt = { versao: string; sistema: string; instrucoes: string };
@@ -50,7 +51,7 @@ function traduzir(erro: unknown): Error {
   return new Error(`A Anthropic recusou o pedido (HTTP ${status}).`);
 }
 
-export async function resumirIssue(entrada: EntradaResumo, opcoes: { apiKey: string; modelo: string; prompt?: Prompt; criarMensagem?: CriarMensagem }): Promise<ResumoLlm> {
+export async function resumirIssue(entrada: EntradaResumo, opcoes: { apiKey: string; modelo: string; prompt?: Prompt; criarMensagem?: CriarMensagem; onUso?: (uso: UsoResposta) => void }): Promise<ResumoLlm> {
   const prompt = opcoes.prompt ?? await carregarPrompt();
   const criar: CriarMensagem = opcoes.criarMensagem ?? (params => new Anthropic({ apiKey: opcoes.apiKey, maxRetries: 0, timeout: 45000 }).messages.create(params));
   const campos = Object.entries(entrada.campos).map(([nome, valor]) => `- ${nome}: ${valor}`).join('\n') || '(nenhum)';
@@ -63,6 +64,7 @@ export async function resumirIssue(entrada: EntradaResumo, opcoes: { apiKey: str
       messages: [{ role: 'user', content: conteudo }]
     } as ParametrosMensagem);
   } catch (erro) { throw traduzir(erro); }
+  if (resposta.usage) opcoes.onUso?.(resposta.usage); // a tentativa custa mesmo quando a resposta é inválida
   if (resposta.stop_reason === 'refusal') throw new RecusaError('O modelo recusou resumir esta issue.');
   const texto = resposta.content.find(bloco => bloco.type === 'text')?.text ?? '';
   let json: unknown;

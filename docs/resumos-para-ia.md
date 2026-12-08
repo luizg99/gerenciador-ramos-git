@@ -3,16 +3,17 @@
 Tela escondida que lê chaves de issues DDVENDAS, busca cada uma no Jira, limpa o texto, gera um resumo com a API da Anthropic e exporta um ZIP para outra IA montar a Sprint Review.
 
 ## Como liberar
-1. **Chave da Anthropic:** em **Configurações**, digite **Ctrl+Shift+A**. O campo "Chave da Anthropic" aparece e fica visível para sempre. Cole a chave e clique em *Salvar chave* (ela fica criptografada pelo Windows, só neste computador). A variável de ambiente `ANTHROPIC_API_KEY`, se existir, tem prioridade.
-2. **Tela:** com a chave configurada, em qualquer tela do app digite **Ctrl+Shift+I e depois A** (segurando Ctrl e Shift, `I` e em seguida `A`, em até 1,5 s). O menu **Resumos para IA** aparece e a liberação fica gravada. Sem chave, o atalho não faz nada. Se a chave for removida, a tela some do menu; ao configurar outra, ela volta.
+1. **Chave da Anthropic:** em **Configurações**, digite **Ctrl+Shift+A**. O campo "Chave da Anthropic" aparece e fica visível até você digitar **Ctrl+Shift+A de novo** em Configurações, que o oculta (a chave salva continua guardada). Cole a chave e clique em *Salvar chave* (ela fica criptografada pelo Windows, só neste computador). A variável de ambiente `ANTHROPIC_API_KEY`, se existir, tem prioridade.
+2. **Tela:** com a chave configurada, em qualquer tela do app digite **Ctrl+Shift+I e depois A** (segurando Ctrl e Shift, `I` e em seguida `A`, em até 1,5 s). O menu **Resumos para IA** aparece e a liberação fica gravada. Digitar **Ctrl+Shift+I, A de novo** oculta o menu (e outra vez mostra). Sem chave, o atalho não liga a tela. Se a chave for removida, a tela some do menu; ao configurar outra, ela volta.
 3. O atalho só é captado na janela principal: com o foco dentro das abas **Jira** ou **Gemini**, troque de aba antes de digitar. O Ctrl+Shift+I deixou de abrir o DevTools (ele continua no menu do Electron).
 
 ## Como usar
 1. Escolha um PDF/CSV/TXT exportado do Jira ou cole o texto (aceita a linha `issueKey in (DDVENDAS-1, …)`). As chaves aparecem sem duplicatas, na ordem; desmarque as que não quer.
-2. Ajuste o modelo (padrão `claude-sonnet-5-5`) e se issues "Regressivo" devem ser ignoradas (padrão sim).
+2. Escolha o modelo na lista (Haiku 5.5, Sonnet 5.5 — padrão —, Opus 5.5; a escolha fica lembrada) e se issues "Regressivo" devem ser ignoradas (padrão sim). Cada modelo tem seus próprios resumos no cache: trocar de modelo refaz as issues em vez de reaproveitar as do outro.
 3. **Processar**: 5 issues em paralelo, com retry e barra de progresso. Um erro isolado não interrompe o lote. Se a Anthropic recusar a chave, o lote para com um único erro.
 4. Edite os resumos que quiser (título curto, problema, solução, impacto) e use **Reprocessar** numa issue ou em todas.
-5. **Exportar resumos para IA** gera o ZIP: `resumos_<sprint>.json`, `resumos_<sprint>.md` e `erros.txt` (só se houver erros).
+5. Depois de cada lote a tela mostra o **uso medido** (chamadas, tokens de entrada e saída) e o **custo estimado** pela tabela de preços do modelo. Issues vindas do cache não custam.
+6. **Exportar resumos para IA** gera o ZIP: `resumos_<sprint>.json`, `resumos_<sprint>.md` e `erros.txt` (só se houver erros).
 
 ## Formato
 O JSON tem `metadados` (data, sprint, quantidade de issues e de erros, versão do prompt) e `issues`. Cada issue traz `key`, `rotina_principal`, `rotinas`, `titulo_curto` (≤ 90), `problema`, `solucao_entregue`, `impacto_negocio?`, `tipo`, `confianca`, `campos_usados`, `observacoes?`, `texto_limpo`, `versoes_ci`, `ultima_versao_por_branch`, `status`, `resolved`, `assignee`, `sprint`, `fixVersions` e `subtarefas`. A rotina é decidida pelo código (componente numérico do Jira; senão número no título; várias = `multiplas`; nenhuma = `sem_rotina`; divergência vale o título e fica em `observacoes`).

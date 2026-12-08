@@ -158,10 +158,15 @@ export class AppController {
   };
   salvarChaveAnthropic = async (chave: string) => { await this.api.resumosSalvarChave(chave.trim()); await this.atualizarChaveAnthropic(); };
   limparChaveAnthropic = async () => { await this.api.resumosLimparChave(); await this.atualizarChaveAnthropic(); };
+  // Cada atalho alterna: o primeiro mostra, digitado de novo oculta. O campo da chave só alterna em Configurações; a tela só liga com chave configurada, mas pode ser ocultada sempre.
   receberAtalho = async (atalho: 'liberar' | 'revelarChave') => {
     try {
-      if (atalho === 'revelarChave' && this.state.tab === 'settings' && !this.mostrarCampoChave) this.set({ snapshot: await this.api.updateSettings({ chaveAnthropicVisivel: true }) });
-      if (atalho === 'liberar' && this.state.chaveAnthropicConfigurada && !(this.state.snapshot.settings.resumosLiberado ?? false)) this.set({ snapshot: await this.api.updateSettings({ resumosLiberado: true }) });
+      if (atalho === 'revelarChave' && this.state.tab === 'settings') this.set({ snapshot: await this.api.updateSettings({ chaveAnthropicVisivel: !this.mostrarCampoChave }) });
+      if (atalho === 'liberar') {
+        const liberado = this.state.snapshot.settings.resumosLiberado ?? false;
+        if (liberado || this.state.chaveAnthropicConfigurada) this.set({ snapshot: await this.api.updateSettings({ resumosLiberado: !liberado }) });
+        if (!this.mostrarResumos && this.state.tab === 'resumos') this.set({ tab: this.useJira ? 'home' : 'projects' });
+      }
     } catch { /* o atalho é discreto: falha ao gravar não mostra erro */ }
   };
   get useGemini() { return this.state.snapshot.settings.useGemini ?? false; }

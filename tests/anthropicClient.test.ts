@@ -71,3 +71,17 @@ describe('carregarPrompt', () => {
     expect((await carregarPrompt(arquivo)).versao).toBe('v1');
   });
 });
+
+describe('uso de tokens', () => {
+  it('informa o uso de cada chamada, inclusive quando a resposta é inválida (a tentativa também custa)', async () => {
+    const usos: unknown[] = [];
+    const comUso = (texto: string) => async () => ({ ...resposta(texto), usage: { input_tokens: 1200, output_tokens: 300 } });
+    await resumirIssue(entrada, { ...opcoes(comUso(JSON.stringify(saida))), onUso: u => usos.push(u) });
+    await resumirIssue(entrada, { ...opcoes(comUso('não é json')), onUso: u => usos.push(u) }).catch(() => {});
+    expect(usos).toEqual([{ input_tokens: 1200, output_tokens: 300 }, { input_tokens: 1200, output_tokens: 300 }]);
+  });
+  it('funciona sem uso na resposta e sem callback', async () => {
+    const r = await resumirIssue(entrada, { ...opcoes(async () => resposta(JSON.stringify(saida))), onUso: () => { throw new Error('não deveria chamar'); } });
+    expect(r.key).toBe('DDVENDAS-64527');
+  });
+});
