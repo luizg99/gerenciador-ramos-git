@@ -2,6 +2,7 @@ import { app, BrowserWindow, Notification, dialog } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AppUpdater } from 'electron-updater';
+import { buildUpdateScript, launchUpdateScript } from './updateInstaller';
 
 // Atualização obrigatória, iniciada pelo cliente: o app abre normalmente e, havendo versão nova nas Releases do GitHub, mostra um aviso
 // que bloqueia a janela até clicar em "Atualizar agora". Só então baixa (com barra de progresso), instala e reabre sozinho.
@@ -32,10 +33,22 @@ const promptPage = (version: string) => shell(
   `<button onclick="location.href='${GO_URL}'" autofocus style="margin-top:18px;align-self:flex-start;padding:8px 22px;font-size:13px;border:0;border-radius:6px;background:#5b8def;color:#fff;cursor:pointer">Atualizar</button>`);
 
 // A instalação roda em segundo plano, sem janelas: avisa que começou e deixa um marcador para avisar, na próxima abertura, que terminou.
-function installAndRestart(version: string) {
+// Quem instala é um script à parte (ver updateInstaller.ts), que espera o app fechar de verdade, roda o instalador, confere a versão
+// e reabre o app sempre, até se a instalação falhar. Antes o instalador corria contra o app ainda fechando, às vezes desistia em
+// silêncio e o app não voltava. Se o script não puder ser iniciado, fica o caminho antigo do electron-updater.
+function installAndRestart(version: string, installerPath: string | undefined) {
   try { fs.writeFileSync(marker(), JSON.stringify({ version })); } catch { /* sem marcador, só não haverá o aviso final */ }
   notify('Instalando a atualização', `Versão ${version}. O aplicativo vai reabrir sozinho em instantes.`);
-  autoUpdater!.quitAndInstall(true, true);
+  try {
+    if (!installerPath || !fs.existsSync(installerPath)) throw new Error(`instalador não encontrado: ${installerPath}`);
+    const script = path.join(app.getPath('userData'), 'atualizar.ps1');
+    const child = launchUpdateScript(script, buildUpdateScript({ installerPath, version, appExe: process.execPath, appPid: process.pid, installDir: path.dirname(process.execPath), logFile: logFile() }));
+    log('INFO', `instalação entregue ao script ${script} (processo ${child.pid})`);
+    app.quit();
+  } catch (error) {
+    log('ERROR', error);
+    autoUpdater!.quitAndInstall(true, true);
+  }
 }
 function announceInstalledUpdate() {
   try {
@@ -62,11 +75,12 @@ async function updateFlow(parent: BrowserWindow | null, version: string) {
   let lastProgress = Date.now();
   autoUpdater!.on('download-progress', p => { lastProgress = Date.now(); show(Math.round(p.percent), `Baixando a atualização… ${Math.round(p.percent)}%`); });
   const { CancellationToken } = require('electron-updater') as typeof import('electron-updater');
+  let installerPath: string | undefined;
   for (;;) {
     // Sem nenhum progresso por 60 s o download é cancelado, e o cliente escolhe entre tentar de novo ou sair (antes ficava parado para sempre).
     const token = new CancellationToken(); lastProgress = Date.now(); let stalled = false;
     const watchdog = setInterval(() => { if (Date.now() - lastProgress > STALL_MS) { stalled = true; token.cancel(); } }, 5000);
-    try { log('INFO', `baixando a versão ${version}`); await autoUpdater!.downloadUpdate(token); log('INFO', 'download concluído'); break; }
+    try { log('INFO', `baixando a versão ${version}`); installerPath = (await autoUpdater!.downloadUpdate(token)).find(file => file.toLowerCase().endsWith('.exe')); log('INFO', `download concluído: ${installerPath}`); break; }
     catch (error) {
       log('ERROR', error);
       const reason = stalled ? 'O download ficou parado por mais de 1 minuto. Verifique a internet, o proxy ou o antivírus.' : (error as Error).message.slice(0, 200);
@@ -79,9 +93,9 @@ Detalhes em: ${logFile()}` });
     finally { clearInterval(watchdog); }
   }
   show(100, 'Instalando… o aplicativo vai reiniciar sozinho em instantes.');
-  await wait(3000);
+  await wait(1000);
   leaving = true;
-  installAndRestart(version);
+  installAndRestart(version, installerPath);
 }
 
 // Confere ao abrir e a cada 6 horas. Achando versão nova, espera qualquer operação Git terminar (para não interrompê-la)
