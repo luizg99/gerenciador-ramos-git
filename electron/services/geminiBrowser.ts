@@ -132,9 +132,20 @@ export class GeminiBrowser {
     });
     contents.on('render-process-gone', () => {
       this.cancel(); this.update('error', 'O navegador do Gemini foi interrompido. Clique em Reabrir Gem.');
+      // Sem a página aberta o login do Google deixa de ser renovado (ver googleSession.ts): reabre sozinha.
+      setTimeout(() => { if (this.view?.webContents === contents && !contents.isDestroyed() && this.state.phase === 'error') void this.reopen().catch(() => {}); }, 30_000);
     });
     void contents.loadURL(GEM_URL).catch(() => {});
     return view;
+  }
+  // Abre a página do Gemini já ao iniciar o app, invisível, e a mantém aberta: é ela que renova o login do Google
+  // a cada ~10 minutos, como uma aba do Chrome (ver googleSession.ts). Com tamanho de janela comum, para a página
+  // funcionar normalmente mesmo antes de a aba ser aberta pela primeira vez.
+  keepAlive() {
+    if (this.view) return;
+    const view = this.ensureView();
+    const [width, height] = this.owner.getContentSize();
+    view.setBounds({ x: 0, y: 0, width: Math.max(800, width), height: Math.max(600, height) });
   }
   setBounds(bounds: GeminiBounds | null) {
     if (!bounds) {

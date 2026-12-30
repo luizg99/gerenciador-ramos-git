@@ -12,9 +12,8 @@ import { redact } from './services/processRunner';
 import type { Snapshot } from '../src/models/domain';
 import { installTextContextMenu } from './textContextMenu';
 import { GeminiBrowser } from './services/geminiBrowser';
-import { GEM_URL, chromeUserAgent } from '../src/models/gemini';
-import { keepLoginsAcrossRestarts } from './services/persistentSession';
-import { keepGoogleSessionFresh } from './services/googleSession';
+import { GEM_URL } from '../src/models/gemini';
+import { appendSessionLog, watchGoogleSession } from './services/googleSession';
 import { impedimentPagePath, isAllowedJiraPath, isAllowedJiraXmlPath } from '../src/models/jira';
 import { JiraBrowser } from './services/jiraBrowser';
 import { clearJiraToken, getJiraToken, isJiraTokenRefused, jiraTokenPage, jiraTokenRequest, saveJiraToken } from './services/jiraToken';
@@ -146,6 +145,7 @@ function registerIpc() {
   handle('app:updateSettings', z.tuple([z.object({ resumosLiberado: z.boolean().optional(), chaveAnthropicVisivel: z.boolean().optional(), usePman: z.boolean().optional(), useGemini: z.boolean().optional(), useJira: z.boolean().optional(), useAzure: z.boolean().optional(), theme: z.enum(['light', 'dark']).optional(), reviewHistoryPath: z.string().min(1).max(4096).optional(), ui: z.object({ azureOrganizationUrl: z.string().max(2048).optional(), dynamicBranches: z.boolean().optional(), installOnSwitch: z.boolean().optional(), rememberPrDestinations: z.boolean().optional(), prDestinations: z.array(z.string().max(500)).max(4).optional(), rememberBranchBases: z.boolean().optional(), branchBases: z.array(z.string().max(500)).max(4).optional(), jiraSquad: z.array(z.string().min(1).max(200)).max(200).optional(), jiraIgnored: z.array(z.string().min(1).max(200)).max(200).optional(), jiraPeriod: z.number().int().min(-1).max(3650).optional(), jiraFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), jiraTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).optional() })]), patch => controller.exclusive(async () => {
     const snapshot = await controller.updateSettings(patch);
     applyTheme();
+    if (patch.useGemini) keepGeminiSignedIn();
     return snapshot;
   }));
   handle('app:chooseReviewHistoryFolder', z.tuple([]), () => controller.exclusive(async () => {
@@ -241,6 +241,18 @@ function registerIpc() {
   handle('git:cancelCherryPick', z.tuple([id, z.string().uuid()]), (id, executionId) => controller.mutate(id, repo => controller.cherry.cancel(repo, executionId)));
   handle('git:resume', z.tuple([id, z.string().uuid(), z.enum(['retry', 'manual'])]), (id, executionId, action) => controller.mutate(id, repo => controller.cherry.resume(repo, executionId, action)));
 }
+// Com "Usa Gemini", mantém a página do Gemini aberta (oculta) enquanto o app está aberto, para o Google renovar o login
+// como numa aba do Chrome, e registra cada renovação em gemini-sessao.log. Nos testes automatizados não (sem depender da rede).
+let geminiWatched = false;
+function keepGeminiSignedIn() {
+  if (process.env.RAMOS_TEST_DATA && !app.isPackaged) return;
+  if (!geminiWatched) {
+    geminiWatched = true;
+    const file = path.join(app.getPath('userData'), 'gemini-sessao.log');
+    watchGoogleSession(session.fromPartition('persist:team-gemini'), line => appendSessionLog(file, line));
+  }
+  gemini.keepAlive();
+}
 async function createWindow() {
   window = new BrowserWindow({ width: 1440, height: 940, minWidth: 1050, minHeight: 700, backgroundColor: '#0a0a0b', title: 'Gerenciador de Ramos', icon: path.join(__dirname, '../build/icon.ico'), autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   window.on('focus', () => window?.flashFrame(false));
@@ -287,14 +299,7 @@ else {
     controller = new ApplicationController(git, new Storage(app.getPath('userData')), report, changed);
     // A janela abre já; as chamadas IPC aguardam só a leitura das configurações e da lista salva.
     ready = controller.initialize().then(() => applyTheme()); registerIpc(); await createWindow(); watchForUpdates(() => window, () => controller.busy); await ready;
-    // Com "Usa Gemini", mantém o login do Google vivo enquanto o app está aberto, mesmo sem entrar na aba Gemini
-    // (nos testes automatizados não, para não depender da rede). Mesmo user agent do Chrome que a aba usa.
-    if (controller.settings.useGemini && !(process.env.RAMOS_TEST_DATA && !app.isPackaged)) {
-      const gemini = session.fromPartition('persist:team-gemini');
-      gemini.setUserAgent(chromeUserAgent(gemini.getUserAgent()));
-      keepLoginsAcrossRestarts(gemini);
-      keepGoogleSessionFresh(gemini);
-    }
+    if (controller.settings.useGemini) keepGeminiSignedIn();
   }).catch(error => { dialog.showErrorBox('Falha ao iniciar', (error as Error).message); app.quit(); });
   // Ao fechar a última janela, grava os cookies de login (Gemini e Jira) em disco, para não pedir login de novo na próxima abertura.
   app.on('window-all-closed', () => {

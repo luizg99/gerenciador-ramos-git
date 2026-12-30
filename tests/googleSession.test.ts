@@ -1,46 +1,43 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { EventEmitter } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import type { Session } from 'electron';
-import { keepGoogleSessionFresh, rotateGoogleCookies } from '../electron/services/googleSession';
+import { appendSessionLog, describeSessionCookieChange, watchGoogleSession } from '../electron/services/googleSession';
+import { tempDirectory } from './helpers';
 
-// Sessão falsa: cookies do Google (logado ou não) e o fetch da própria sessão (que manda e grava os cookies dela).
-function fakeSession(loggedIn: boolean, status = 200) {
-  const fetch = vi.fn(async () => new Response('', { status }));
-  const get = vi.fn(async (filter: { name?: string }) => loggedIn && filter.name === '__Secure-1PSID' ? [{ name: '__Secure-1PSID', domain: '.google.com' }] : []);
-  return { session: { fetch, cookies: { get } } as unknown as Session, fetch, get };
-}
+const cookie = (name: string, domain = '.google.com', expirationDate?: number) => ({ name, domain, expirationDate });
 
-describe('sessão do Google no Gemini', () => {
-  it('renova o carimbo de tempo da sessão pelo mesmo endereço que o Chrome usa, com os cookies da sessão', async () => {
-    const { session, fetch } = fakeSession(true);
-    expect(await rotateGoogleCookies(session)).toBe('rotated');
-    expect(fetch).toHaveBeenCalledTimes(1);
-    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('https://accounts.google.com/RotateCookies');
-    expect(init).toMatchObject({ method: 'POST', credentials: 'include', body: '[000,"-0000000000000000000"]' });
+describe('registro da sessão do Google no Gemini', () => {
+  it('registra a renovação do carimbo de tempo da sessão, com a validade', () => {
+    expect(describeSessionCookieChange(cookie('__Secure-1PSIDTS', '.google.com', Date.UTC(2027, 11, 30) / 1000), 'inserted', false))
+      .toBe('__Secure-1PSIDTS renovado (expira 2027-12-30)');
   });
-  it('sem login no Google não chama nada', async () => {
-    const { session, fetch } = fakeSession(false);
-    expect(await rotateGoogleCookies(session)).toBe('logged-out');
-    expect(fetch).not.toHaveBeenCalled();
+  it('ignora a remoção que acompanha toda troca (overwrite), mas registra as outras remoções', () => {
+    expect(describeSessionCookieChange(cookie('__Secure-1PSIDTS'), 'overwrite', true)).toBeNull();
+    expect(describeSessionCookieChange(cookie('__Secure-1PSIDTS'), 'expired', true)).toBe('__Secure-1PSIDTS removido (expired)');
+    expect(describeSessionCookieChange(cookie('__Secure-1PSID'), 'explicit', true)).toBe('__Secure-1PSID removido (explicit)');
   });
-  it('resposta de erro ou falha de rede não derruba nada', async () => {
-    expect(await rotateGoogleCookies(fakeSession(true, 401).session)).toBe('failed');
-    const { session, fetch } = fakeSession(true);
-    fetch.mockRejectedValueOnce(new TypeError('offline'));
-    expect(await rotateGoogleCookies(session)).toBe('failed');
+  it('ignora outros cookies e outros domínios', () => {
+    expect(describeSessionCookieChange(cookie('SIDCC'), 'inserted', false)).toBeNull();
+    expect(describeSessionCookieChange(cookie('__Secure-1PSIDTS', '.youtube.com'), 'inserted', false)).toBeNull();
+    expect(describeSessionCookieChange(cookie('__Secure-1PSIDTS', '.google.com.br'), 'inserted', false)).toBeNull();
   });
-  it('renova logo ao abrir e depois a cada 9 minutos, até parar', async () => {
-    vi.useFakeTimers();
-    try {
-      const { session, fetch } = fakeSession(true);
-      const stop = keepGoogleSessionFresh(session);
-      await vi.advanceTimersByTimeAsync(5_000);
-      expect(fetch).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(9 * 60_000);
-      expect(fetch).toHaveBeenCalledTimes(2);
-      stop();
-      await vi.advanceTimersByTimeAsync(30 * 60_000);
-      expect(fetch).toHaveBeenCalledTimes(2);
-    } finally { vi.useRealTimers(); }
+  it('acompanha as mudanças da sessão até parar', () => {
+    const cookies = new EventEmitter();
+    const lines: string[] = [];
+    const stop = watchGoogleSession({ cookies } as unknown as Session, line => lines.push(line));
+    cookies.emit('changed', {}, cookie('__Secure-1PSIDTS', '.google.com', Date.UTC(2027, 0, 1) / 1000), 'inserted', false);
+    cookies.emit('changed', {}, cookie('NID'), 'inserted', false);
+    stop();
+    cookies.emit('changed', {}, cookie('__Secure-1PSIDTS'), 'expired', true);
+    expect(lines).toEqual(['__Secure-1PSIDTS renovado (expira 2027-01-01)']);
+  });
+  it('grava o log com data e guarda o anterior quando passa do limite', async () => {
+    const file = path.join(await tempDirectory('gemini-log-'), 'gemini-sessao.log');
+    appendSessionLog(file, 'x'.repeat(300 * 1024), new Date('2026-12-30T10:00:00Z'));
+    appendSessionLog(file, 'depois', new Date('2026-12-30T10:10:00Z'));
+    expect(await readFile(file, 'utf8')).toBe('2026-12-30T10:10:00.000Z depois\n');
+    expect((await readFile(`${file}.anterior`, 'utf8')).startsWith('2026-12-30T10:00:00.000Z x')).toBe(true);
   });
 });

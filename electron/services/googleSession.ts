@@ -1,33 +1,37 @@
-import type { Session } from 'electron';
+import fs from 'node:fs';
+import type { Cookie, Session } from 'electron';
 
-// Por que o login do Gemini caía: o Google mantém a sessão viva renovando, de tempos em tempos, o cookie
-// __Secure-1PSIDTS (um "carimbo de tempo" da sessão). No Chrome isso acontece sozinho; dentro do app ele nunca
-// era renovado (no disco ficava com a data do login) e, quando envelhecia, o Google pedia login de novo, mesmo com
-// os outros cookies guardados. Aqui o app faz a mesma renovação enquanto está aberto, com os cookies da própria sessão.
-const ROTATE_URL = 'https://accounts.google.com/RotateCookies';
-const FIRST_ROTATION_MS = 5_000;
-const ROTATION_INTERVAL_MS = 9 * 60_000;
+// Por que o login do Gemini caía: o Google mantém a sessão viva trocando, a cada ~10 minutos, o cookie __Secure-1PSIDTS.
+// Quem faz a troca é a própria página do Google (o iframe accounts.google.com/RotateCookiesPage chama /RotateCookies).
+// No app, a página do Gemini só existia depois de entrar na aba: sem ela aberta, ninguém renovava e a sessão vencia.
+// Medido em 30/12/2026: com a página aberta (mesmo oculta) a troca acontece sozinha a cada 10 min; a chamada direta a
+// /RotateCookies feita pelo app é recusada (401 com a sessão vencida, 429 com ela viva). Por isso o app mantém a página
+// aberta (GeminiBrowser.keepAlive) e aqui só registra o que acontece com o cookie, para uma próxima falha deixar rastro.
+const WATCHED = /^__Secure-(1PSIDTS|1PSIDRTS|1PSID)$/;
+const MAX_LOG_BYTES = 256 * 1024;
 
-export type RotationResult = 'rotated' | 'logged-out' | 'failed';
-
-export async function rotateGoogleCookies(session: Session): Promise<RotationResult> {
-  try {
-    const signedIn = await session.cookies.get({ name: '__Secure-1PSID' });
-    if (!signedIn.some(cookie => (cookie.domain ?? '').replace(/^\./, '').endsWith('google.com'))) return 'logged-out';
-    const response = await session.fetch(ROTATE_URL, {
-      method: 'POST', credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: '[000,"-0000000000000000000"]'
-    });
-    return response.ok ? 'rotated' : 'failed';
-  } catch { return 'failed'; }
+export function describeSessionCookieChange(cookie: Pick<Cookie, 'name' | 'domain' | 'expirationDate'>, cause: string, removed: boolean): string | null {
+  if (!WATCHED.test(cookie.name) || (cookie.domain ?? '').replace(/^\./, '') !== 'google.com') return null;
+  // Toda troca gera "removido (overwrite)" seguido de "gravado": só a gravação interessa.
+  if (removed && cause === 'overwrite') return null;
+  if (removed) return `${cookie.name} removido (${cause})`;
+  const expires = cookie.expirationDate ? ` (expira ${new Date(cookie.expirationDate * 1000).toISOString().slice(0, 10)})` : ' (sem validade)';
+  return `${cookie.name} renovado${expires}`;
 }
 
-// Renova logo depois de abrir e depois a cada 9 minutos. Devolve a função que para.
-export function keepGoogleSessionFresh(session: Session, log: (result: RotationResult) => void = () => {}): () => void {
-  let stopped = false;
-  const run = () => { if (!stopped) void rotateGoogleCookies(session).then(result => { if (!stopped) log(result); }); };
-  const first = setTimeout(run, FIRST_ROTATION_MS);
-  const every = setInterval(run, ROTATION_INTERVAL_MS);
-  return () => { stopped = true; clearTimeout(first); clearInterval(every); };
+export function appendSessionLog(file: string, line: string, now = new Date()) {
+  try {
+    if (fs.existsSync(file) && fs.statSync(file).size > MAX_LOG_BYTES) fs.renameSync(file, `${file}.anterior`);
+    fs.appendFileSync(file, `${now.toISOString()} ${line}\n`);
+  } catch { /* sem log, o app segue */ }
+}
+
+// Registra renovações e remoções do cookie de sessão do Google. Devolve a função que para.
+export function watchGoogleSession(session: Session, write: (line: string) => void): () => void {
+  const listener = (_event: unknown, cookie: Cookie, cause: string, removed: boolean) => {
+    const line = describeSessionCookieChange(cookie, cause, removed);
+    if (line) write(line);
+  };
+  session.cookies.on('changed', listener);
+  return () => { session.cookies.removeListener('changed', listener); };
 }
